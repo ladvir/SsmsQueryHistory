@@ -81,9 +81,10 @@ namespace SsmsQueryHistory.Capture
                 var entry = QueryHistoryEntry.Create(query, DateTimeOffset.Now);
                 entry.Server = connection.Server;
                 entry.Database = connection.Database;
-                entry.Login = connection.Login;
-                entry.WindowsUser = WindowsUser;
-                entry.Document = SafeDocumentName();
+                // Metadata jen podle nastavení (výchozí: login ano, uživatel Windows ne, dokument jen název).
+                entry.Login = options == null || options.StoreLogin ? connection.Login : null;
+                entry.WindowsUser = options != null && options.StoreWindowsUser ? WindowsUser : null;
+                entry.Document = SafeDocumentName(options?.DocumentStorage ?? DocumentStorageMode.FileName);
                 entry.Truncated = truncated;
 
                 var store = _package.Store;
@@ -163,14 +164,20 @@ namespace SsmsQueryHistory.Capture
             return editPoint.GetText(end);
         }
 
-        private string SafeDocumentName()
+        private string SafeDocumentName(DocumentStorageMode mode)
         {
             ThreadHelper.ThrowIfNotOnUIThread();
+            if (mode == DocumentStorageMode.None)
+                return null;
+
             try
             {
                 var document = _dte.ActiveDocument;
                 if (document == null)
                     return null;
+
+                if (mode == DocumentStorageMode.FileName)
+                    return document.Name;
 
                 var fullName = document.FullName;
                 return string.IsNullOrEmpty(fullName) ? document.Name : fullName;

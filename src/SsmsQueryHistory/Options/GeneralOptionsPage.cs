@@ -7,6 +7,19 @@ using SsmsQueryHistory.Storage;
 
 namespace SsmsQueryHistory.Options
 {
+    /// <summary>Co se má ukládat o dokumentu (okně), ze kterého byl dotaz spuštěn.</summary>
+    public enum DocumentStorageMode
+    {
+        /// <summary>Nic.</summary>
+        None,
+
+        /// <summary>Jen název souboru / okna (např. SQLQuery1.sql).</summary>
+        FileName,
+
+        /// <summary>Úplná cesta k souboru.</summary>
+        FullPath
+    }
+
     /// <summary>Tools → Options → SQL Query History → Obecné.</summary>
     [ComVisible(true)]
     [Guid("5B0C3C51-2E1A-4D2B-9D0E-6F1C8B7A4E21")]
@@ -39,6 +52,24 @@ namespace SsmsQueryHistory.Options
         [Description("Před uložením nahradí hodnoty PASSWORD = '...', SECRET = '...', IDENTIFIED BY '...' a Password=/Pwd= v connection stringu za ***. Text v editoru se nemění.")]
         [DefaultValue(true)]
         public bool MaskSecrets { get; set; } = true;
+
+        [Category("Citlivá data")]
+        [DisplayName("Ukládat login SQL Serveru")]
+        [Description("Ukládat login, pod kterým bylo okno připojené (u Windows autentizace bývá prázdný).")]
+        [DefaultValue(true)]
+        public bool StoreLogin { get; set; } = true;
+
+        [Category("Citlivá data")]
+        [DisplayName("Ukládat uživatele Windows")]
+        [Description("Ukládat DOMÉNA\\jméno uživatele, pod kterým běží SSMS. Historie je i tak ve složce daného uživatele, proto je výchozí vypnuto.")]
+        [DefaultValue(false)]
+        public bool StoreWindowsUser { get; set; }
+
+        [Category("Citlivá data")]
+        [DisplayName("Ukládat dokument")]
+        [Description("None = neukládat, FileName = jen název souboru / okna (výchozí), FullPath = úplná cesta k souboru (může prozradit strukturu složek, jména projektů apod.).")]
+        [DefaultValue(DocumentStorageMode.FileName)]
+        public DocumentStorageMode DocumentStorage { get; set; } = DocumentStorageMode.FileName;
 
         [Category("Citlivá data")]
         [DisplayName("Nezaznamenávat dotazy odpovídající výrazu")]

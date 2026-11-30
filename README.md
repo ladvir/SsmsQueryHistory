@@ -11,9 +11,9 @@ U každého spuštění se uloží:
 | text dotazu    | označený text, nebo celý dokument, pokud nic označeného není (stejně jako SSMS) |
 | server         | server aktivního okna dotazu                                                   |
 | databáze       | aktuální databáze okna (z titulku okna, jinak databáze z připojení)            |
-| login          | SQL login (u Windows autentizace prázdný)                                      |
-| uživatel Windows | `DOMÉNA\jméno`, pod kterým běží SSMS                                         |
-| soubor         | název / cesta okna, ze kterého byl dotaz spuštěn                               |
+| login          | SQL login (u Windows autentizace prázdný) – lze vypnout                        |
+| uživatel Windows | `DOMÉNA\jméno`, pod kterým běží SSMS – **ve výchozím stavu se neukládá**     |
+| soubor         | název okna / souboru (výchozí), volitelně úplná cesta nebo nic                 |
 
 ## Použití
 
@@ -44,6 +44,9 @@ Nově spuštěné dotazy se do otevřeného okna přidávají automaticky.
 | Zaznamenávat spuštěné dotazy | zapnuto                          |
 | Maximální délka ukládaného dotazu (znaků) | 1 000 000            |
 | Maskovat hesla a tajné hodnoty | zapnuto                         |
+| Ukládat login SQL Serveru   | zapnuto                           |
+| Ukládat uživatele Windows   | vypnuto                           |
+| Ukládat dokument            | FileName (None / FileName / FullPath) |
 | Nezaznamenávat dotazy odpovídající výrazu | prázdné              |
 | Při otevření vložit hlavičku s původem | zapnuto                 |
 | Maximální počet zobrazených záznamů | 5000                       |
@@ -55,10 +58,13 @@ Ve složce lze použít proměnné prostředí. Úklid starých záznamů probí
 ## Bezpečnost a citlivá data
 
 Historie je **citlivá**: obsahuje text dotazů v čitelné podobě (mohou v něm být hesla, tokeny, osobní údaje,
-názvy interních serverů) a k nim login, uživatele Windows a cestu k souboru. Rozšíření data nešifruje.
+názvy interních serverů) a k nim metadata. Rozšíření data nešifruje.
 
 * **Maskování** (výchozí zapnuto) – před uložením nahradí `PASSWORD = '…'`, `SECRET = '…'`, `PASSWORD = 0x…`,
   `IDENTIFIED BY '…'` a `Password=` / `Pwd=` v connection stringu za `***`. Je to heuristika, nezachytí všechno.
+* **Metadata** – login, uživatel Windows a dokument mají vlastní volby. Výchozí je login ano, uživatel Windows ne
+  (historie je stejně ve složce daného uživatele) a z dokumentu jen název souboru, ne úplná cesta. Změna se týká
+  nových záznamů; starší záznamy lze smazat v okně historie nebo odstraněním měsíčních souborů.
 * **Vynechání** – dotaz s komentářem `-- nohistory` (nebo `/* nohistory */`) se neuloží nikdy. Další dotazy lze
   vyloučit regulárním výrazem v nastavení (např. `CREATE\s+LOGIN|sp_addlinkedsrvlogin|CREDENTIAL`).
 * **Oprávnění** – novou složku historie rozšíření zakládá s přístupem jen pro aktuálního uživatele a SYSTEM
@@ -86,7 +92,7 @@ Historie je per uživatel Windows v jednoduchých textových souborech, jeden so
 Každý řádek je jeden JSON objekt (JSON Lines):
 
 ```json
-{"id":"3f0c…","executedAt":"2026-11-30T10:42:17.123+01:00","server":"SQLPROD01","database":"Sales","windowsUser":"CORP\\novak","document":"C:\\Scripts\\report.sql","query":"SELECT TOP (100) *\nFROM dbo.Orders"}
+{"id":"3f0c…","executedAt":"2026-11-30T10:42:17.123+01:00","server":"SQLPROD01","database":"Sales","document":"report.sql","query":"SELECT TOP (100) *\nFROM dbo.Orders"}
 ```
 
 Soubory jde číst čímkoliv dalším (PowerShell, Python, `OPENROWSET`…). Zápis je chráněný pojmenovaným mutexem,
