@@ -81,6 +81,7 @@
     <Compile Include="PackageIds.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="SsmsQueryHistoryPackage.cs" />
+    <Compile Include="Storage\BoundedLineReader.cs" />
     <Compile Include="Storage\FolderSecurity.cs" />
     <Compile Include="Storage\HistoryWriter.cs" />
     <Compile Include="Storage\QueryHistoryEntry.cs" />

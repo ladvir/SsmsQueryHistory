@@ -45,6 +45,14 @@ namespace SsmsQueryHistory.Storage
         [DataMember(Name = "truncated", Order = 9, EmitDefaultValue = false)]
         public bool Truncated { get; set; }
 
+        /// <summary>
+        /// Odhad velikosti záznamu v paměti (znaky všech textových polí, nejen SQL) – pro limity paměti.
+        /// </summary>
+        [IgnoreDataMember]
+        public long EstimatedChars =>
+            (long)(Id?.Length ?? 0) + (ExecutedAtRaw?.Length ?? 0) + (Server?.Length ?? 0) + (Database?.Length ?? 0)
+            + (Login?.Length ?? 0) + (WindowsUser?.Length ?? 0) + (Document?.Length ?? 0) + (Query?.Length ?? 0);
+
         [IgnoreDataMember]
         public DateTimeOffset ExecutedAt
         {

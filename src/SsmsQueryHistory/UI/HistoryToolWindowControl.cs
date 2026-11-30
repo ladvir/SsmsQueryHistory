@@ -262,7 +262,7 @@ namespace SsmsQueryHistory.UI
             var sorts = oldView?.SortDescriptions.ToList() ?? new List<SortDescription>();
 
             _rows = new ObservableCollection<HistoryRow>(rows);
-            _rowChars = rows.Sum(r => (long)QueryLength(r));
+            _rowChars = rows.Sum(r => QueryLength(r));
             _grid.ItemsSource = _rows;
 
             var view = CollectionViewSource.GetDefaultView(_rows);
@@ -341,7 +341,8 @@ namespace SsmsQueryHistory.UI
             }
         }
 
-        private static int QueryLength(HistoryRow row) => row.Query?.Length ?? 0;
+        // Stejně jako při načítání se počítají všechna pole záznamu, ne jen SQL text.
+        private static long QueryLength(HistoryRow row) => row.Entry.EstimatedChars;
 
         private void OnStoreChanged(object sender, EventArgs e)
         {

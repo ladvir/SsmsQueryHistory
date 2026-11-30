@@ -20,6 +20,13 @@ namespace SsmsQueryHistory.Storage
         private const string FilePrefix = "history-";
         private const string FileExtension = ".jsonl";
         private const string TempExtension = ".tmp";
+
+        /// <summary>
+        /// Nejdelší řádek, který se při čtení načte do paměti (znaků). Vlastní záznamy jsou kratší: dotaz má
+        /// nejvýš 10 mil. znaků a JSON escapování (\n, \t, \", \\) ho nanejvýš zdvojnásobí. Delší řádek je
+        /// poškozený nebo podvržený a přeskočí se (při mazání se zkopíruje beze změny).
+        /// </summary>
+        public const int MaxLineChars = 24000000;
         private static readonly TimeSpan LockTimeout = TimeSpan.FromSeconds(10);
         private static readonly Encoding Utf8NoBom = new UTF8Encoding(false);
         private static readonly DataContractJsonSerializer Serializer = new DataContractJsonSerializer(typeof(QueryHistoryEntry));
@@ -48,19 +55,34 @@ namespace SsmsQueryHistory.Storage
         }
 
         /// <summary>Zapíše dávku záznamů pod jedním získáním zámku; každý měsíční soubor se otevře jen jednou.</summary>
-        public void AppendBatch(IReadOnlyCollection<QueryHistoryEntry> entries)
+        /// <returns>Záznamy, které se neuložily, protože by jejich řádek přesáhl <see cref="MaxLineChars"/>
+        /// (při čtení by se pak přeskočily).</returns>
+        public List<QueryHistoryEntry> AppendBatch(IReadOnlyCollection<QueryHistoryEntry> entries)
         {
             if (entries == null) throw new ArgumentNullException(nameof(entries));
+            var rejected = new List<QueryHistoryEntry>();
             if (entries.Count == 0)
-                return;
+                return rejected;
 
             // Serializace mimo zámek, ať ostatní instance SSMS čekají co nejkratší dobu.
-            var byFile = entries
-                .GroupBy(e => GetFilePath(e.ExecutedAt.LocalDateTime), StringComparer.OrdinalIgnoreCase)
+            var lines = new List<KeyValuePair<string, string>>(entries.Count);
+            foreach (var entry in entries)
+            {
+                var line = Serialize(entry);
+                if (line.Length > MaxLineChars)
+                    rejected.Add(entry);
+                else
+                    lines.Add(new KeyValuePair<string, string>(GetFilePath(entry.ExecutedAt.LocalDateTime), line));
+            }
+
+            var byFile = lines
+                .GroupBy(l => l.Key, StringComparer.OrdinalIgnoreCase)
                 .Select(g => new KeyValuePair<string, byte[]>(
                     g.Key,
-                    Utf8NoBom.GetBytes(string.Concat(g.Select(e => Serialize(e) + "\n")))))
+                    Utf8NoBom.GetBytes(string.Concat(g.Select(l => l.Value + "\n")))))
                 .ToList();
+            if (byFile.Count == 0)
+                return rejected;
 
             WithLock(() =>
             {
@@ -73,6 +95,7 @@ namespace SsmsQueryHistory.Storage
                     }
                 }
             });
+            return rejected;
         }
 
         /// <summary>Výchozí strop celkové délky textu ve výsledku hledání (znaků, ~100 MB). 0 = bez limitu.</summary>
@@ -194,7 +217,8 @@ namespace SsmsQueryHistory.Storage
                 return _items;
             }
 
-            private static long Length(QueryHistoryEntry entry) => entry.Query?.Length ?? 0;
+            // Započítávají se všechna pole, ne jen SQL – i obří metadata (server, dokument…) by zabrala paměť.
+            private static long Length(QueryHistoryEntry entry) => entry.EstimatedChars;
         }
 
         /// <summary>
@@ -254,9 +278,19 @@ namespace SsmsQueryHistory.Storage
                 using (var writer = new StreamWriter(output, Utf8NoBom))
                 {
                     writer.NewLine = "\n";
+                    var lineReader = new BoundedLineReader(reader, MaxLineChars);
+                    // Příliš dlouhý (cizí) řádek se do paměti nenačte, ale beze změny se zkopíruje po kouscích.
+                    Action<char[], int, int> copyThrough = (chunk, offset, count) => writer.Write(chunk, offset, count);
                     string line;
-                    while ((line = reader.ReadLine()) != null)
+                    bool oversized;
+                    while (lineReader.TryReadLine(out line, out oversized, copyThrough))
                     {
+                        if (oversized)
+                        {
+                            writer.WriteLine();
+                            kept++;
+                            continue;
+                        }
                         if (line.Length == 0)
                             continue;
 
@@ -408,17 +442,21 @@ namespace SsmsQueryHistory.Storage
             }
 
             var corrupt = 0;
+            var oversizedLines = 0;
             using (stream)
             using (var reader = new StreamReader(stream, Utf8NoBom))
             {
+                var lineReader = new BoundedLineReader(reader, MaxLineChars);
                 while (true)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
 
                     string line;
+                    bool oversized;
                     try
                     {
-                        line = reader.ReadLine();
+                        if (!lineReader.TryReadLine(out line, out oversized))
+                            break;
                     }
                     catch (IOException ex)
                     {
@@ -426,8 +464,11 @@ namespace SsmsQueryHistory.Storage
                         break;
                     }
 
-                    if (line == null)
-                        break;
+                    if (oversized)
+                    {
+                        oversizedLines++; // obsah se do paměti nenačetl
+                        continue;
+                    }
                     if (line.Length == 0 || !QueryHistoryFilter.MayMatchRawLine(line, terms))
                         continue;
 
@@ -443,6 +484,8 @@ namespace SsmsQueryHistory.Storage
 
             if (corrupt > 0)
                 problems.Add(name + ": přeskočeno " + corrupt + " poškozených řádků");
+            if (oversizedLines > 0)
+                problems.Add(name + ": přeskočeno " + oversizedLines + " řádků delších než " + MaxLineChars + " znaků");
         }
 
         private IEnumerable<(string Path, DateTime Month)> GetFiles()

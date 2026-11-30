@@ -95,6 +95,10 @@ Každý řádek je jeden JSON objekt (JSON Lines):
 {"id":"3f0c…","executedAt":"2026-11-30T10:42:17.123+01:00","server":"SQLPROD01","database":"Sales","document":"report.sql","query":"SELECT TOP (100) *\nFROM dbo.Orders"}
 ```
 
+Řádek delší než 24 mil. znaků se při čtení do paměti nenačte a přeskočí (okno upozorní na neúplný výsledek);
+při mazání záznamů se takový cizí řádek beze změny zkopíruje. Limity paměti (výsledek hledání, okno, fronta zápisu)
+započítávají všechna pole záznamu, nejen text dotazu.
+
 Soubory jde číst čímkoliv dalším (PowerShell, Python, `OPENROWSET`…). Zápis je chráněný pojmenovaným mutexem,
 takže může současně běžet víc instancí SSMS.
 

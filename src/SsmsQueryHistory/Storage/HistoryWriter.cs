@@ -61,7 +61,7 @@ namespace SsmsQueryHistory.Storage
             if (store == null) throw new ArgumentNullException(nameof(store));
             if (entry == null) throw new ArgumentNullException(nameof(entry));
 
-            var chars = entry.Query?.Length ?? 0;
+            var chars = entry.EstimatedChars;
             bool startWorker;
             lock (_sync)
             {
@@ -166,7 +166,12 @@ namespace SsmsQueryHistory.Storage
                 var entries = group.Select(i => i.Entry).ToList();
                 try
                 {
-                    group.Key.AppendBatch(entries);
+                    var rejected = group.Key.AppendBatch(entries);
+                    if (rejected.Count > 0)
+                    {
+                        _onWarning?.Invoke(rejected.Count + " záznamů je po serializaci delších než " + QueryHistoryStore.MaxLineChars + " znaků – do historie se neuložily.");
+                        entries = entries.Except(rejected).ToList();
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -190,7 +195,7 @@ namespace SsmsQueryHistory.Storage
 
         private sealed class WorkItem
         {
-            public WorkItem(QueryHistoryStore store, QueryHistoryEntry entry, Func<QueryHistoryEntry, bool> prepare, int chars)
+            public WorkItem(QueryHistoryStore store, QueryHistoryEntry entry, Func<QueryHistoryEntry, bool> prepare, long chars)
             {
                 Store = store;
                 Entry = entry;
@@ -201,7 +206,7 @@ namespace SsmsQueryHistory.Storage
             public QueryHistoryStore Store { get; }
             public QueryHistoryEntry Entry { get; }
             public Func<QueryHistoryEntry, bool> Prepare { get; }
-            public int Chars { get; }
+            public long Chars { get; }
         }
     }
 }
