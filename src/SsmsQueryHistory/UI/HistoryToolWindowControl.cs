@@ -54,10 +54,13 @@ namespace SsmsQueryHistory.UI
         // Sběr je omezený stejným limitem počtu i délky jako mřížka.
         private PendingArrivals _arrivedDuringLoad;
 
-        // Smazané záznamy: Id → číslo načítání (_loadVersion) v okamžiku dokončení mazání; int.MaxValue = mazání
-        // ještě běží. Načítání, které začalo dřív, než mazání skončilo, mohlo záznam z disku ještě přečíst –
-        // proto se z jeho výsledku vyřadí. Starší položky (mazání skončilo před začátkem načítání) se uklidí.
-        private readonly Dictionary<string, int> _deletedIds = new Dictionary<string, int>(StringComparer.Ordinal);
+        // Smazané záznamy: Id → (číslo načítání _loadVersion v okamžiku dokončení mazání, čas dokončení);
+        // int.MaxValue = mazání ještě běží. Načítání, které začalo dřív, než mazání skončilo, mohlo záznam z disku
+        // ještě přečíst – proto se z jeho výsledku vyřadí. Kontrolují se i opožděné události OnEntryRecorded,
+        // proto se položka uklidí až po DeletedIdRetention a jen pokud ji žádné běžící načítání nepotřebuje.
+        private static readonly TimeSpan DeletedIdRetention = TimeSpan.FromMinutes(15);
+        private readonly Dictionary<string, (int Version, DateTime CompletedUtc)> _deletedIds =
+            new Dictionary<string, (int Version, DateTime CompletedUtc)>(StringComparer.Ordinal);
         private CancellationTokenSource _searchCts;
 
         public HistoryToolWindowControl(SsmsQueryHistoryPackage package)
@@ -322,6 +325,10 @@ namespace SsmsQueryHistory.UI
             {
                 await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
 
+                // Opožděná událost (zpracování na UI vlákně se může zdržet) nesmí vrátit už smazaný záznam.
+                if (_deletedIds.ContainsKey(entry.Id))
+                    return;
+
                 // Běží-li načítání, zapamatujeme si záznam pro sloučení s jeho výsledkem (filtr se uplatní tam).
                 _arrivedDuringLoad?.Add(newRow);
 
@@ -467,7 +474,7 @@ namespace SsmsQueryHistory.UI
 
             // Hned: záznamy nesmí "ožít" sloučením s čekajícími záznamy ani s výsledkem souběžného načítání.
             foreach (var id in ids)
-                _deletedIds[id] = int.MaxValue;
+                _deletedIds[id] = (int.MaxValue, DateTime.MaxValue);
             _arrivedDuringLoad?.Remove(ids);
 
             _ = ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
@@ -488,7 +495,7 @@ namespace SsmsQueryHistory.UI
 
                 await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
                 foreach (var id in ids)
-                    _deletedIds[id] = _loadVersion; // načítání s číslem <= tomuto ještě mohlo záznam přečíst
+                    _deletedIds[id] = (_loadVersion, DateTime.UtcNow); // načítání s číslem <= tomuto ještě mohlo záznam přečíst
 
                 // Podle Id, ne podle instance: mezitím mohlo doběhnout načítání a nahradit kolekci řádků.
                 foreach (var row in _rows.Where(r => ids.Contains(r.Entry.Id)).ToList())
@@ -508,12 +515,13 @@ namespace SsmsQueryHistory.UI
         private HashSet<string> TakeDeletedIdsFor(int version)
         {
             var hidden = new HashSet<string>(StringComparer.Ordinal);
+            var expired = DateTime.UtcNow - DeletedIdRetention;
             foreach (var pair in _deletedIds.ToList())
             {
-                if (pair.Value >= version)
+                if (pair.Value.Version >= version)
                     hidden.Add(pair.Key);
-                else
-                    _deletedIds.Remove(pair.Key); // mazání skončilo před začátkem načítání – disk už je aktuální
+                else if (pair.Value.CompletedUtc < expired)
+                    _deletedIds.Remove(pair.Key); // mazání dávno skončilo před začátkem načítání – disk i události jsou aktuální
             }
             return hidden;
         }
