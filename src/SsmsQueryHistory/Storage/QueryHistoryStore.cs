@@ -75,21 +75,22 @@ namespace SsmsQueryHistory.Storage
             });
         }
 
+        /// <summary>Výchozí strop celkové délky textu ve výsledku hledání (znaků, ~100 MB).</summary>
+        public const long DefaultMaxResultChars = 50000000;
+
         /// <summary>
         /// Najde nejvýš <paramref name="maxCount"/> nejnovějších záznamů spuštěných od <paramref name="fromLocal"/>
         /// (včetně) do <paramref name="toLocal"/> (vyjma), které obsahují všechna slova z <paramref name="terms"/>.
-        /// Soubory se čtou postupně od nejnovějšího měsíce a řádek po řádku; jakmile je limit naplněný,
-        /// starší měsíce se už nečtou. V paměti je tak nanejvýš limit + odpovídající záznamy jednoho měsíce.
+        /// Soubory se čtou od nejnovějšího měsíce řádek po řádku a shody se průběžně ořezávají na limit
+        /// (počet záznamů i celková délka textu), takže dočasná paměť nezávisí na velikosti souboru.
+        /// Jakmile je limit naplněný, starší měsíce se už nečtou.
         /// </summary>
         public QueryHistorySearchResult Search(DateTime? fromLocal, DateTime? toLocal, string[] terms, int maxCount,
-            CancellationToken cancellationToken = default(CancellationToken))
+            CancellationToken cancellationToken = default(CancellationToken), long maxChars = DefaultMaxResultChars)
         {
-            if (maxCount <= 0)
-                maxCount = int.MaxValue;
-
-            var result = new List<QueryHistoryEntry>();
+            var collector = new NewestEntries(maxCount, maxChars);
             if (!Directory.Exists(Folder))
-                return new QueryHistorySearchResult(result, false);
+                return new QueryHistorySearchResult(collector.Complete(), false);
 
             var files = GetFiles()
                 .Where(f => !(fromLocal.HasValue && f.Month.AddMonths(1) <= fromLocal.Value))
@@ -98,39 +99,101 @@ namespace SsmsQueryHistory.Storage
                 .ToList();
 
             var truncated = false;
-            foreach (var file in files)
+            for (var i = 0; i < files.Count; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                var monthMatches = new List<QueryHistoryEntry>();
-                foreach (var entry in ReadFile(file.Path, terms, cancellationToken))
+                foreach (var entry in ReadFile(files[i].Path, terms, cancellationToken))
                 {
                     var local = entry.ExecutedAt.LocalDateTime;
                     if (fromLocal.HasValue && local < fromLocal.Value) continue;
                     if (toLocal.HasValue && local >= toLocal.Value) continue;
                     if (!QueryHistoryFilter.Matches(entry, terms)) continue;
-                    monthMatches.Add(entry);
+                    collector.Add(entry);
                 }
 
-                monthMatches.Sort((a, b) => b.ExecutedAt.CompareTo(a.ExecutedAt));
-                var free = maxCount - result.Count;
-                if (monthMatches.Count > free)
+                collector.Trim();
+                if (collector.Dropped)
                 {
-                    result.AddRange(monthMatches.Take(free));
                     truncated = true;
                     break;
                 }
-
-                result.AddRange(monthMatches);
-                if (result.Count == maxCount)
+                if (collector.IsFull)
                 {
-                    // Limit je přesně naplněný – zjistíme jen, jestli ve starších měsících něco zbývá.
-                    truncated = files.SkipWhile(f => f.Path != file.Path).Skip(1).Any();
+                    // Limit je přesně naplněný – ve starších měsících mohou být další shody.
+                    truncated = i < files.Count - 1;
                     break;
                 }
             }
 
-            return new QueryHistorySearchResult(result, truncated);
+            return new QueryHistorySearchResult(collector.Complete(), truncated);
+        }
+
+        /// <summary>
+        /// Průběžně drží jen nejnovější záznamy do limitu počtu a délky textu. Ořezává se, když nasbírané
+        /// přesáhnou dvojnásobek limitu, takže v paměti je nanejvýš ~2× limit (+ jeden právě čtený záznam).
+        /// </summary>
+        private sealed class NewestEntries
+        {
+            private readonly int _maxCount;
+            private readonly long _maxChars;
+            private readonly long _trimCount;
+            private readonly long _trimChars;
+            private List<QueryHistoryEntry> _items = new List<QueryHistoryEntry>();
+            private long _chars;
+
+            public NewestEntries(int maxCount, long maxChars)
+            {
+                _maxCount = maxCount > 0 ? maxCount : int.MaxValue;
+                _maxChars = maxChars > 0 ? maxChars : long.MaxValue;
+                _trimCount = _maxCount == int.MaxValue ? long.MaxValue : 2L * _maxCount;
+                _trimChars = _maxChars == long.MaxValue ? long.MaxValue : 2L * _maxChars;
+            }
+
+            /// <summary>Při ořezání se zahodil aspoň jeden odpovídající záznam.</summary>
+            public bool Dropped { get; private set; }
+
+            /// <summary>Limit počtu nebo délky textu je naplněný.</summary>
+            public bool IsFull => _items.Count >= _maxCount || _chars >= _maxChars;
+
+            public void Add(QueryHistoryEntry entry)
+            {
+                _items.Add(entry);
+                _chars += Length(entry);
+                if (_items.Count >= _trimCount || _chars > _trimChars)
+                    Trim();
+            }
+
+            public void Trim()
+            {
+                _items.Sort((a, b) => b.ExecutedAt.CompareTo(a.ExecutedAt));
+
+                var kept = new List<QueryHistoryEntry>(Math.Min(_items.Count, _maxCount == int.MaxValue ? _items.Count : _maxCount));
+                long chars = 0;
+                foreach (var entry in _items)
+                {
+                    var length = Length(entry);
+                    // Vždy aspoň jeden záznam, i když je sám delší než limit znaků.
+                    if (kept.Count >= _maxCount || (kept.Count > 0 && chars + length > _maxChars))
+                    {
+                        Dropped = true;
+                        break;
+                    }
+                    kept.Add(entry);
+                    chars += length;
+                }
+
+                _items = kept;
+                _chars = chars;
+            }
+
+            public List<QueryHistoryEntry> Complete()
+            {
+                Trim();
+                return _items;
+            }
+
+            private static long Length(QueryHistoryEntry entry) => entry.Query?.Length ?? 0;
         }
 
         /// <summary>Všechny záznamy v rozsahu (bez limitu) – pro testy a export.</summary>

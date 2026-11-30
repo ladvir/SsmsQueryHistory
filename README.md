@@ -23,7 +23,8 @@ U každého spuštění se uloží:
   `Esc` vymaže filtr, šipka dolů přeskočí do seznamu.
 * **Období** – dnes / 7 / 30 / 90 dní / rok / vše.
 * Hledá se přímo v souborech historie, od nejnovějšího měsíce, a načte se nejvýš *Maximální počet zobrazených
-  záznamů* (výchozí 5000) nejnovějších shod – i u velké historie zůstane spotřeba paměti omezená.
+  záznamů* (výchozí 5000) nejnovějších shod a nejvýš 50 mil. znaků textu. Shody se ořezávají průběžně už při čtení,
+  takže ani obří měsíční soubor nespotřebuje víc než zhruba dvojnásobek limitu.
   Když je výsledků víc, stavový řádek to ukáže; starší záznamy najdete zpřesněním hledání nebo období.
 * Kliknutím na hlavičku sloupce se řadí (sloupec *Spuštěno* řadí podle skutečného času).
 * Dole se zobrazuje celý text vybraného dotazu.
