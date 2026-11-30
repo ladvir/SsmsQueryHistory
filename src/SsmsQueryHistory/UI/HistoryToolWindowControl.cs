@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -469,7 +470,6 @@ namespace SsmsQueryHistory.UI
         private ContextMenu CreateContextMenu()
         {
             var menu = new ContextMenu();
-            menu.SetResourceReference(StyleProperty, VsResourceKeys.ContextMenuStyleKey);
             menu.Items.Add(CreateMenuItem("Otevřít v novém okně dotazu", "Enter", (s, e) => OpenSelected()));
             menu.Items.Add(CreateMenuItem("Kopírovat dotaz", "Ctrl+C", (s, e) => CopySelected()));
             menu.Items.Add(new Separator());
