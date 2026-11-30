@@ -41,6 +41,7 @@ namespace SsmsQueryHistory.UI
 
         public HistoryToolWindowControl(SsmsQueryHistoryPackage package)
         {
+            ThreadHelper.ThrowIfNotOnUIThread();
             _package = package;
 
             SetResourceReference(BackgroundProperty, EnvironmentColors.ToolWindowBackgroundBrushKey);
@@ -81,6 +82,7 @@ namespace SsmsQueryHistory.UI
             _grid.SelectionChanged += (s, e) => UpdateDetail();
             _grid.MouseDoubleClick += (s, e) =>
             {
+                ThreadHelper.ThrowIfNotOnUIThread();
                 if (ItemsControl.ContainerFromElement(_grid, e.OriginalSource as DependencyObject) is DataGridRow)
                     OpenSelected();
             };
@@ -112,9 +114,9 @@ namespace SsmsQueryHistory.UI
 
             // ---------- spodní lišta ----------
             var bottomBar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4) };
-            bottomBar.Children.Add(MakeButton("Otevřít v novém okně", (s, e) => OpenSelected()));
+            bottomBar.Children.Add(MakeButton("Otevřít v novém okně", (s, e) => { ThreadHelper.ThrowIfNotOnUIThread(); OpenSelected(); }));
             bottomBar.Children.Add(MakeButton("Kopírovat", (s, e) => CopySelected()));
-            bottomBar.Children.Add(MakeButton("Smazat vybrané", (s, e) => DeleteSelected()));
+            bottomBar.Children.Add(MakeButton("Smazat vybrané", (s, e) => { ThreadHelper.ThrowIfNotOnUIThread(); DeleteSelected(); }));
             bottomBar.Children.Add(MakeButton("Otevřít složku", (s, e) => OpenFolder()));
 
             // ---------- rozvržení ----------
@@ -361,6 +363,7 @@ namespace SsmsQueryHistory.UI
 
         private void OnGridKeyDown(object sender, KeyEventArgs e)
         {
+            ThreadHelper.ThrowIfNotOnUIThread();
             if (e.Key == Key.Enter)
             {
                 OpenSelected();
@@ -469,11 +472,12 @@ namespace SsmsQueryHistory.UI
 
         private ContextMenu CreateContextMenu()
         {
+            ThreadHelper.ThrowIfNotOnUIThread();
             var menu = new ContextMenu();
-            menu.Items.Add(CreateMenuItem("Otevřít v novém okně dotazu", "Enter", (s, e) => OpenSelected()));
+            menu.Items.Add(CreateMenuItem("Otevřít v novém okně dotazu", "Enter", (s, e) => { ThreadHelper.ThrowIfNotOnUIThread(); OpenSelected(); }));
             menu.Items.Add(CreateMenuItem("Kopírovat dotaz", "Ctrl+C", (s, e) => CopySelected()));
             menu.Items.Add(new Separator());
-            menu.Items.Add(CreateMenuItem("Smazat z historie", "Del", (s, e) => DeleteSelected()));
+            menu.Items.Add(CreateMenuItem("Smazat z historie", "Del", (s, e) => { ThreadHelper.ThrowIfNotOnUIThread(); DeleteSelected(); }));
             return menu;
         }
 
