@@ -75,7 +75,7 @@ namespace SsmsQueryHistory.Storage
             });
         }
 
-        /// <summary>Výchozí strop celkové délky textu ve výsledku hledání (znaků, ~100 MB).</summary>
+        /// <summary>Výchozí strop celkové délky textu ve výsledku hledání (znaků, ~100 MB). 0 = bez limitu.</summary>
         public const long DefaultMaxResultChars = 50000000;
 
         /// <summary>
@@ -196,10 +196,17 @@ namespace SsmsQueryHistory.Storage
             private static long Length(QueryHistoryEntry entry) => entry.Query?.Length ?? 0;
         }
 
-        /// <summary>Všechny záznamy v rozsahu (bez limitu) – pro testy a export.</summary>
+        /// <summary>
+        /// Všechny záznamy v rozsahu, bez limitu počtu i délky textu (pro testy a export).
+        /// Pozor: načte vše do paměti – pro UI používejte <see cref="Search"/> s limitem.
+        /// </summary>
         public List<QueryHistoryEntry> Load(DateTime? fromLocal, DateTime? toLocal)
         {
-            return Search(fromLocal, toLocal, null, 0).Entries;
+            // maxCount = 0 a maxChars = 0 znamená "bez limitu" – nic se nezahodí, výsledek je vždy úplný.
+            var result = Search(fromLocal, toLocal, null, 0, CancellationToken.None, 0);
+            if (result.Truncated)
+                throw new InvalidOperationException("Neočekávaně oříznutý výsledek při načítání bez limitu.");
+            return result.Entries;
         }
 
         /// <summary>Smaže zadané záznamy (podle Id). Vrací počet skutečně smazaných.</summary>
