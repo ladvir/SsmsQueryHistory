@@ -44,6 +44,9 @@ namespace SsmsQueryHistory.Storage
 
         public string Folder { get; }
 
+        /// <summary>Jen pro testy: zavolá se těsně před otevřením souboru při hledání (simulace souběžných změn).</summary>
+        internal Action<string> BeforeOpenFileForTests { get; set; }
+
         /// <summary>Výchozí složka: %LOCALAPPDATA%\SsmsQueryHistory (tj. per uživatel Windows).</summary>
         public static string DefaultFolder =>
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SsmsQueryHistory");
@@ -111,6 +114,29 @@ namespace SsmsQueryHistory.Storage
         public QueryHistorySearchResult Search(DateTime? fromLocal, DateTime? toLocal, string[] terms, int maxCount,
             CancellationToken cancellationToken = default(CancellationToken), long maxChars = DefaultMaxResultChars)
         {
+            // Soubor, který mezi výpisem složky a otevřením zmizí (retence, smazání posledního záznamu, přejmenování
+            // jinou instancí), znamená, že výpis už neplatí: hledání se zopakuje s novým výpisem. Když se to
+            // nepodaří ani napotřetí, výsledek se označí jako neúplný.
+            const int maxAttempts = 3;
+            for (var attempt = 1; ; attempt++)
+            {
+                var vanished = new List<string>();
+                var result = SearchOnce(fromLocal, toLocal, terms, maxCount, maxChars, vanished, cancellationToken);
+                if (vanished.Count == 0)
+                    return result;
+
+                if (attempt >= maxAttempts)
+                {
+                    var problems = result.Problems.ToList();
+                    problems.AddRange(vanished.Select(name => name + ": soubor zmizel během čtení, výsledek nemusí být úplný"));
+                    return new QueryHistorySearchResult(result.Entries, result.Truncated, problems);
+                }
+            }
+        }
+
+        private QueryHistorySearchResult SearchOnce(DateTime? fromLocal, DateTime? toLocal, string[] terms, int maxCount,
+            long maxChars, List<string> vanished, CancellationToken cancellationToken)
+        {
             var collector = new NewestEntries(maxCount, maxChars);
             var problems = new List<string>();
             if (!Directory.Exists(Folder))
@@ -127,7 +153,7 @@ namespace SsmsQueryHistory.Storage
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                foreach (var entry in ReadFile(files[i].Path, terms, problems, cancellationToken))
+                foreach (var entry in ReadFile(files[i].Path, terms, problems, vanished, cancellationToken))
                 {
                     var local = entry.ExecutedAt.LocalDateTime;
                     if (fromLocal.HasValue && local < fromLocal.Value) continue;
@@ -135,6 +161,9 @@ namespace SsmsQueryHistory.Storage
                     if (!QueryHistoryFilter.Matches(entry, terms)) continue;
                     collector.Add(entry);
                 }
+
+                if (vanished.Count > 0)
+                    break; // výpis neplatí – Search to zkusí znovu
 
                 collector.Trim();
                 if (collector.Dropped)
@@ -423,17 +452,20 @@ namespace SsmsQueryHistory.Storage
         /// Čte soubor řádek po řádku (bez načtení celého souboru do paměti). Chyby otevření či čtení
         /// a poškozené řádky se nezahazují potichu, ale zapíšou do <paramref name="problems"/>.
         /// </summary>
-        private static IEnumerable<QueryHistoryEntry> ReadFile(string path, string[] terms, List<string> problems, CancellationToken cancellationToken)
+        private IEnumerable<QueryHistoryEntry> ReadFile(string path, string[] terms, List<string> problems,
+            List<string> vanished, CancellationToken cancellationToken)
         {
             var name = Path.GetFileName(path);
+            BeforeOpenFileForTests?.Invoke(path);
             FileStream stream;
             try
             {
                 stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             }
-            catch (FileNotFoundException)
+            catch (Exception ex) when (ex is FileNotFoundException || ex is DirectoryNotFoundException)
             {
-                yield break; // mezitím smazán (retence / mazání) – nejde o chybu
+                vanished.Add(name); // mezitím zmizel – rozhodne volající (opakování / neúplný výsledek)
+                yield break;
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
