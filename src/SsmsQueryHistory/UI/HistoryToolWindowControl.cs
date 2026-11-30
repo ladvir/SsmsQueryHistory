@@ -51,7 +51,8 @@ namespace SsmsQueryHistory.UI
 
         // Záznamy, které dorazily během běžícího načítání: výsledek načtení je mohl přečíst ještě před jejich
         // zápisem, takže se do něj při dokončení sloučí (jinak by z okna do dalšího obnovení zmizely).
-        private List<HistoryRow> _arrivedDuringLoad;
+        // Sběr je omezený stejným limitem počtu i délky jako mřížka.
+        private PendingArrivals _arrivedDuringLoad;
         private CancellationTokenSource _searchCts;
 
         public HistoryToolWindowControl(SsmsQueryHistoryPackage package)
@@ -202,7 +203,7 @@ namespace SsmsQueryHistory.UI
             var maxChars = QueryHistoryStore.DefaultMaxResultChars;
             var version = ++_loadVersion;
             _statusText.Text = "Hledám…";
-            _arrivedDuringLoad = new List<HistoryRow>();
+            _arrivedDuringLoad = new PendingArrivals(from, terms, maxResults, maxChars);
 
             _searchCts?.Cancel();
             var cts = new CancellationTokenSource();
@@ -249,7 +250,9 @@ namespace SsmsQueryHistory.UI
 
                 var arrived = _arrivedDuringLoad;
                 _arrivedDuringLoad = null;
-                SetRows(HistoryRow.MergeArrived(result.Rows, arrived, from, terms));
+                if (arrived != null && arrived.Dropped)
+                    _truncated = true;
+                SetRows(HistoryRow.MergeArrived(result.Rows, arrived?.ToList(), from, terms));
                 EnforceLimits();
                 UpdateStatus();
                 UpdateWarning();

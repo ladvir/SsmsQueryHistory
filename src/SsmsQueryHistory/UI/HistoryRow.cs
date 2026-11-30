@@ -104,4 +104,54 @@ namespace SsmsQueryHistory.UI
             }
         }
     }
+
+    /// <summary>
+    /// Záznamy, které dorazí během běžícího načítání, s limitem: filtr (období, hledaná slova) se uplatní hned
+    /// při přidání a drží se jen nejnovější záznamy do limitu počtu i délky (stejného jako má mřížka).
+    /// Zahozené nejstarší by se po sloučení stejně nezobrazily – výsledek se jen označí jako oříznutý.
+    /// </summary>
+    internal sealed class PendingArrivals
+    {
+        private readonly DateTime? _from;
+        private readonly string[] _terms;
+        private readonly int _maxCount;
+        private readonly long _maxChars;
+        private readonly Queue<HistoryRow> _rows = new Queue<HistoryRow>();
+        private long _chars;
+
+        public PendingArrivals(DateTime? from, string[] terms, int maxCount, long maxChars)
+        {
+            _from = from;
+            _terms = terms;
+            _maxCount = Math.Max(1, maxCount);
+            _maxChars = maxChars > 0 ? maxChars : long.MaxValue;
+        }
+
+        /// <summary>Kvůli limitu se zahodil aspoň jeden (nejstarší) odpovídající záznam.</summary>
+        public bool Dropped { get; private set; }
+
+        public int Count => _rows.Count;
+
+        public void Add(HistoryRow row)
+        {
+            if (row == null)
+                return;
+            if (_from.HasValue && row.ExecutedAt < _from.Value)
+                return;
+            if (!row.Matches(_terms))
+                return;
+
+            // Záznamy z tohoto SSMS přicházejí chronologicky – nejstarší je na začátku fronty.
+            _rows.Enqueue(row);
+            _chars += row.Entry.EstimatedChars;
+            while (_rows.Count > 1 && (_rows.Count > _maxCount || _chars > _maxChars))
+            {
+                var oldest = _rows.Dequeue();
+                _chars -= oldest.Entry.EstimatedChars;
+                Dropped = true;
+            }
+        }
+
+        public List<HistoryRow> ToList() => _rows.ToList();
+    }
 }
