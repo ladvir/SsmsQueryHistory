@@ -81,6 +81,11 @@ SSMS 21+ neinstaluje rozšíření přes VSIXInstaller – rozšíření se rozb
 .\tools\Install-SsmsQueryHistory.ps1 -SsmsPath "C:\Program Files\Microsoft SQL Server Management Studio 21\Release"
 ```
 
+Skript před zásahem do SSMS ověří každou položku archivu (odmítne absolutní cesty, `..` a cíle mimo složku
+rozšíření), zkontroluje identitu balíčku a vypíše jeho SHA-256. Otisk lze vynutit parametrem
+`-ExpectedSha256 <hex>`. Rozbaluje se nejdřív do dočasné složky; původní instalace se nahradí až po úspěšné
+validaci a při chybě kopírování se vrátí zpět. Instalujte jen VSIX, který jste sami sestavili nebo jehož otisk znáte.
+
 Ručně: obsah `.vsix` (je to ZIP) rozbalte do
 `C:\Program Files\Microsoft SQL Server Management Studio 22\Release\Common7\IDE\Extensions\SsmsQueryHistory`
 (pro SSMS 21 analogicky `...Management Studio 21\Release\...`) a restartujte SSMS.
