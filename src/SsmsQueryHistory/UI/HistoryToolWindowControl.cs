@@ -53,6 +53,11 @@ namespace SsmsQueryHistory.UI
         // zápisem, takže se do něj při dokončení sloučí (jinak by z okna do dalšího obnovení zmizely).
         // Sběr je omezený stejným limitem počtu i délky jako mřížka.
         private PendingArrivals _arrivedDuringLoad;
+
+        // Smazané záznamy: Id → číslo načítání (_loadVersion) v okamžiku dokončení mazání; int.MaxValue = mazání
+        // ještě běží. Načítání, které začalo dřív, než mazání skončilo, mohlo záznam z disku ještě přečíst –
+        // proto se z jeho výsledku vyřadí. Starší položky (mazání skončilo před začátkem načítání) se uklidí.
+        private readonly Dictionary<string, int> _deletedIds = new Dictionary<string, int>(StringComparer.Ordinal);
         private CancellationTokenSource _searchCts;
 
         public HistoryToolWindowControl(SsmsQueryHistoryPackage package)
@@ -252,7 +257,12 @@ namespace SsmsQueryHistory.UI
                 _arrivedDuringLoad = null;
                 if (arrived != null && arrived.Dropped)
                     _truncated = true;
-                SetRows(HistoryRow.MergeArrived(result.Rows, arrived?.ToList(), from, terms));
+
+                var hidden = TakeDeletedIdsFor(version);
+                var merged = HistoryRow.MergeArrived(result.Rows, arrived?.ToList(), from, terms);
+                if (hidden.Count > 0)
+                    merged = merged.Where(r => !hidden.Contains(r.Entry.Id)).ToList();
+                SetRows(merged);
                 EnforceLimits();
                 UpdateStatus();
                 UpdateWarning();
@@ -453,6 +463,13 @@ namespace SsmsQueryHistory.UI
                 return;
 
             var entries = selected.Select(r => r.Entry).ToList();
+            var ids = new HashSet<string>(entries.Select(e => e.Id), StringComparer.Ordinal);
+
+            // Hned: záznamy nesmí "ožít" sloučením s čekajícími záznamy ani s výsledkem souběžného načítání.
+            foreach (var id in ids)
+                _deletedIds[id] = int.MaxValue;
+            _arrivedDuringLoad?.Remove(ids);
+
             _ = ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
             {
                 try
@@ -462,19 +479,43 @@ namespace SsmsQueryHistory.UI
                 catch (Exception ex)
                 {
                     await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+                    foreach (var id in ids)
+                        _deletedIds.Remove(id); // nesmazáno – při dalším načtení se zase zobrazí
                     Log.Error("Mazání z historie selhalo.", ex);
                     ShowMessage("Mazání selhalo: " + ex.Message, OLEMSGICON.OLEMSGICON_CRITICAL);
                     return;
                 }
 
                 await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
-                foreach (var row in selected)
+                foreach (var id in ids)
+                    _deletedIds[id] = _loadVersion; // načítání s číslem <= tomuto ještě mohlo záznam přečíst
+
+                // Podle Id, ne podle instance: mezitím mohlo doběhnout načítání a nahradit kolekci řádků.
+                foreach (var row in _rows.Where(r => ids.Contains(r.Entry.Id)).ToList())
                 {
-                    if (_rows.Remove(row))
-                        _rowChars -= QueryLength(row);
+                    _rows.Remove(row);
+                    _rowChars -= QueryLength(row);
                 }
+                _arrivedDuringLoad?.Remove(ids);
                 UpdateStatus();
             });
+        }
+
+        /// <summary>
+        /// Vrátí Id, která se mají vyřadit z výsledku načítání číslo <paramref name="version"/> (mazání skončilo
+        /// až po jeho začátku nebo ještě běží), a uklidí položky, které už načítání ovlivnit nemohou.
+        /// </summary>
+        private HashSet<string> TakeDeletedIdsFor(int version)
+        {
+            var hidden = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var pair in _deletedIds.ToList())
+            {
+                if (pair.Value >= version)
+                    hidden.Add(pair.Key);
+                else
+                    _deletedIds.Remove(pair.Key); // mazání skončilo před začátkem načítání – disk už je aktuální
+            }
+            return hidden;
         }
 
         private void OpenFolder()

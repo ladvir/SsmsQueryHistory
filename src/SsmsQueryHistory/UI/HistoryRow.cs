@@ -152,6 +152,25 @@ namespace SsmsQueryHistory.UI
             }
         }
 
+        /// <summary>Odebere čekající záznamy se zadanými Id (uživatel je mezitím smazal).</summary>
+        public void Remove(ICollection<string> ids)
+        {
+            if (ids == null || ids.Count == 0 || _rows.Count == 0)
+                return;
+
+            var kept = _rows.Where(r => !ids.Contains(r.Entry.Id)).ToList();
+            if (kept.Count == _rows.Count)
+                return;
+
+            _rows.Clear();
+            _chars = 0;
+            foreach (var row in kept)
+            {
+                _rows.Enqueue(row);
+                _chars += row.Entry.EstimatedChars;
+            }
+        }
+
         public List<HistoryRow> ToList() => _rows.ToList();
     }
 }
