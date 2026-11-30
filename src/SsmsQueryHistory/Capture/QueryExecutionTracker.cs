@@ -2,6 +2,7 @@ using System;
 using EnvDTE;
 using EnvDTE80;
 using Microsoft.VisualStudio.Shell;
+using SsmsQueryHistory.Options;
 using SsmsQueryHistory.Storage;
 using Task = System.Threading.Tasks.Task;
 
@@ -14,6 +15,8 @@ namespace SsmsQueryHistory.Capture
     internal sealed class QueryExecutionTracker : IDisposable
     {
         private const string ExecuteCommandName = "Query.Execute";
+
+        private static readonly string WindowsUser = Environment.UserDomainName + "\\" + Environment.UserName;
 
         private readonly DTE2 _dte;
         private readonly SsmsQueryHistoryPackage _package;
@@ -67,8 +70,12 @@ namespace SsmsQueryHistory.Capture
                 if (options != null && !options.Enabled)
                     return;
 
-                var query = GetQueryText();
-                if (string.IsNullOrWhiteSpace(query))
+                // Na UI vlákně (DTE je COM svázané s UI) se dělá jen nezbytné minimum: přečíst text
+                // (nanejvýš MaxQueryLength znaků) a údaje o připojení. Vše ostatní běží na pozadí.
+                var maxLength = options?.MaxQueryLength ?? GeneralOptionsPage.DefaultMaxQueryLength;
+                bool truncated;
+                var query = GetQueryText(maxLength, out truncated);
+                if (string.IsNullOrEmpty(query))
                     return;
 
                 var connection = SsmsIntegration.TryGetActiveConnection(_dte);
@@ -76,8 +83,9 @@ namespace SsmsQueryHistory.Capture
                 entry.Server = connection.Server;
                 entry.Database = connection.Database;
                 entry.Login = connection.Login;
-                entry.WindowsUser = Environment.UserDomainName + "\\" + Environment.UserName;
+                entry.WindowsUser = WindowsUser;
                 entry.Document = SafeDocumentName();
+                entry.Truncated = truncated;
 
                 var store = _package.Store;
                 if (store == null)
@@ -91,6 +99,8 @@ namespace SsmsQueryHistory.Capture
                 {
                     try
                     {
+                        if (string.IsNullOrWhiteSpace(entry.Query))
+                            return;
                         if (QuerySanitizer.ShouldExclude(entry.Query, excludeRegex))
                             return;
 
@@ -120,21 +130,46 @@ namespace SsmsQueryHistory.Capture
             }
         }
 
-        /// <summary>Stejně jako SSMS: označený text, jinak celý dokument.</summary>
-        private string GetQueryText()
+        /// <summary>
+        /// Stejně jako SSMS: označený text, jinak celý dokument. Délka se zjistí z pozic (levné)
+        /// a čte se nanejvýš <paramref name="maxLength"/> znaků, takže obří skript nezdrží spuštění.
+        /// </summary>
+        private string GetQueryText(int maxLength, out bool truncated)
         {
             ThreadHelper.ThrowIfNotOnUIThread();
+            truncated = false;
 
             var document = _dte.ActiveDocument;
             var textDocument = document?.Object("TextDocument") as TextDocument;
             if (textDocument == null)
                 return null;
 
-            var selected = textDocument.Selection?.Text;
-            if (!string.IsNullOrEmpty(selected))
-                return selected;
+            TextPoint start;
+            TextPoint end;
+            var selection = textDocument.Selection;
+            if (selection != null && !selection.IsEmpty)
+            {
+                start = selection.TopPoint;
+                end = selection.BottomPoint;
+            }
+            else
+            {
+                start = textDocument.StartPoint;
+                end = textDocument.EndPoint;
+            }
 
-            return textDocument.StartPoint.CreateEditPoint().GetText(textDocument.EndPoint);
+            var length = end.AbsoluteCharOffset - start.AbsoluteCharOffset;
+            if (length <= 0)
+                return null;
+
+            var editPoint = start.CreateEditPoint();
+            if (maxLength > 0 && length > maxLength)
+            {
+                truncated = true;
+                return editPoint.GetText(maxLength);
+            }
+
+            return editPoint.GetText(end);
         }
 
         private string SafeDocumentName()

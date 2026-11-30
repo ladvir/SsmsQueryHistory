@@ -27,6 +27,8 @@ namespace SsmsQueryHistory.UI
     /// </summary>
     public sealed class HistoryToolWindowControl : UserControl
     {
+        private const int DetailPreviewLength = 200000;
+
         private readonly SsmsQueryHistoryPackage _package;
         private readonly TextBox _searchBox;
         private readonly ComboBox _rangeCombo;
@@ -199,10 +201,15 @@ namespace SsmsQueryHistory.UI
 
             _ = ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
             {
-                QueryHistorySearchResult result;
+                (QueryHistorySearchResult Found, List<HistoryRow> Rows) result;
                 try
                 {
-                    result = await Task.Run(() => store.Search(from, null, terms, maxResults, cts.Token), cts.Token);
+                    // Čtení i příprava řádků (náhledy) běží na pozadí; na UI vlákně se jen vymění kolekce.
+                    result = await Task.Run(() =>
+                    {
+                        var found = store.Search(from, null, terms, maxResults, cts.Token);
+                        return (found, found.Entries.Select(e => new HistoryRow(e)).ToList());
+                    }, cts.Token);
                 }
                 catch (OperationCanceledException)
                 {
@@ -216,8 +223,6 @@ namespace SsmsQueryHistory.UI
                     return;
                 }
 
-                var rows = result.Entries.Select(e => new HistoryRow(e)).ToList();
-
                 await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
                 if (version != _loadVersion)
                     return; // mezitím se spustilo novější načítání
@@ -225,8 +230,8 @@ namespace SsmsQueryHistory.UI
                 _currentFrom = from;
                 _terms = terms;
                 _maxResults = maxResults;
-                _truncated = result.Truncated;
-                SetRows(rows);
+                _truncated = result.Found.Truncated;
+                SetRows(result.Rows);
                 UpdateWarning();
             });
         }
@@ -274,6 +279,8 @@ namespace SsmsQueryHistory.UI
 
         private void OnEntryRecorded(object sender, QueryHistoryEntry entry)
         {
+            // Událost přichází z pozadí – řádek (náhled) připravíme ještě tam.
+            var newRow = new HistoryRow(entry);
             _ = ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
             {
                 await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
@@ -284,7 +291,7 @@ namespace SsmsQueryHistory.UI
                 if (_rows.Any(r => r.Entry.Id == entry.Id))
                     return;
 
-                _rows.Insert(0, new HistoryRow(entry));
+                _rows.Insert(0, newRow);
                 if (_rows.Count > _maxResults)
                 {
                     _rows.RemoveAt(_rows.Count - 1);
@@ -324,8 +331,15 @@ namespace SsmsQueryHistory.UI
             var row = selected[0];
             var header = $"-- {row.ExecutedAtText}  |  {row.Server}  |  {row.Database}"
                          + (string.IsNullOrEmpty(row.Login) ? string.Empty : "  |  " + row.Login)
-                         + (string.IsNullOrEmpty(row.Entry.Document) ? string.Empty : "  |  " + row.Entry.Document);
-            _detailBox.Text = header + Environment.NewLine + row.Query;
+                         + (string.IsNullOrEmpty(row.Entry.Document) ? string.Empty : "  |  " + row.Entry.Document)
+                         + (row.Entry.Truncated ? "  |  zkráceno při ukládání" : string.Empty);
+
+            // Náhled obřího skriptu by zablokoval UI (layout TextBoxu) – zobrazí se jen začátek.
+            var query = row.Query ?? string.Empty;
+            if (query.Length > DetailPreviewLength)
+                query = query.Substring(0, DetailPreviewLength)
+                        + Environment.NewLine + "-- … náhled zkrácen, celý text: Otevřít v novém okně / Kopírovat";
+            _detailBox.Text = header + Environment.NewLine + query;
         }
 
         private void OpenSelected()

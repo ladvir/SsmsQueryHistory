@@ -12,7 +12,10 @@ namespace SsmsQueryHistory.Options
     [Guid("5B0C3C51-2E1A-4D2B-9D0E-6F1C8B7A4E21")]
     public sealed class GeneralOptionsPage : DialogPage
     {
+        public const int DefaultMaxQueryLength = 1000000;
+
         private int _retentionDays = 365;
+        private int _maxQueryLength = DefaultMaxQueryLength;
         private int _maxResults = 5000;
 
         [Category("Záznam")]
@@ -20,6 +23,16 @@ namespace SsmsQueryHistory.Options
         [Description("Když je vypnuto, nové dotazy se do historie neukládají. Existující historii lze dál procházet.")]
         [DefaultValue(true)]
         public bool Enabled { get; set; } = true;
+
+        [Category("Záznam")]
+        [DisplayName("Maximální délka ukládaného dotazu (znaků)")]
+        [Description("Delší skripty se uloží zkrácené (označené jako zkrácené), aby čtení obřího dokumentu nezdrželo spuštění dotazu. 10000–50000000.")]
+        [DefaultValue(DefaultMaxQueryLength)]
+        public int MaxQueryLength
+        {
+            get => _maxQueryLength;
+            set => _maxQueryLength = Math.Min(50000000, Math.Max(10000, value));
+        }
 
         [Category("Citlivá data")]
         [DisplayName("Maskovat hesla a tajné hodnoty")]

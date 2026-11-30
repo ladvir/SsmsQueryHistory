@@ -41,6 +41,7 @@ Nově spuštěné dotazy se do otevřeného okna přidávají automaticky.
 | Volba                       | Výchozí                           |
 |-----------------------------|-----------------------------------|
 | Zaznamenávat spuštěné dotazy | zapnuto                          |
+| Maximální délka ukládaného dotazu (znaků) | 1 000 000            |
 | Maskovat hesla a tajné hodnoty | zapnuto                         |
 | Nezaznamenávat dotazy odpovídající výrazu | prázdné              |
 | Při otevření vložit hlavičku s původem | zapnuto                 |
@@ -135,6 +136,8 @@ Cestu k SSMS lze přepsat vlastností `SsmsInstallDir` (výchozí: SSMS 22, poku
 * Přes DTE se zaregistruje na událost `BeforeExecute` příkazu **`Query.Execute`** (F5, Ctrl+E, tlačítko *Execute*).
 * Informace o připojení se čtou z interní služby SSMS `ServiceCache.ScriptFactory.CurrentlyActiveWndConnectionInfo`
   **reflexí** – projekt tak nereferencuje žádné knihovny SSMS a nezávisí na jejich verzi.
+* Na UI vlákně se při F5 jen přečte text (nanejvýš *Maximální délka ukládaného dotazu*, delší skript se uloží
+  zkrácený a označený) a údaje o připojení (reflexe s cache). Maskování, filtrování a zápis běží na pozadí.
 * Zápis na disk probíhá mimo UI vlákno; jakákoliv chyba rozšíření se jen zaloguje a nikdy nezabrání spuštění dotazu.
 
 ## Omezení

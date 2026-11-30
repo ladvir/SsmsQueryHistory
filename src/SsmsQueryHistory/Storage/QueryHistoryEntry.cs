@@ -41,6 +41,10 @@ namespace SsmsQueryHistory.Storage
         [DataMember(Name = "query", Order = 8)]
         public string Query { get; set; }
 
+        /// <summary>Text byl při uložení zkrácen na nastavenou maximální délku.</summary>
+        [DataMember(Name = "truncated", Order = 9, EmitDefaultValue = false)]
+        public bool Truncated { get; set; }
+
         [IgnoreDataMember]
         public DateTimeOffset ExecutedAt
         {

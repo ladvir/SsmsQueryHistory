@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Linq;
 using System.Reflection;
@@ -24,6 +25,10 @@ namespace SsmsQueryHistory.Capture
     {
         private const string ServiceCacheTypeName = "Microsoft.SqlServer.Management.UI.VSIntegration.ServiceCache";
         private static Type _serviceCacheType;
+        private static PropertyInfo _scriptFactoryProperty;
+
+        // Reflexe se volá při každém F5 na UI vlákně – PropertyInfo se proto ukládají do cache.
+        private static readonly Dictionary<(Type, string), PropertyInfo> PropertyCache = new Dictionary<(Type, string), PropertyInfo>();
 
         public static ConnectionDescriptor TryGetActiveConnection(DTE2 dte)
         {
@@ -160,10 +165,12 @@ namespace SsmsQueryHistory.Capture
 
         private static object GetScriptFactory()
         {
-            var serviceCache = GetServiceCacheType();
-            return serviceCache?
-                .GetProperty("ScriptFactory", BindingFlags.Public | BindingFlags.Static)?
-                .GetValue(null, null);
+            if (_scriptFactoryProperty == null)
+            {
+                _scriptFactoryProperty = GetServiceCacheType()?
+                    .GetProperty("ScriptFactory", BindingFlags.Public | BindingFlags.Static);
+            }
+            return _scriptFactoryProperty?.GetValue(null, null);
         }
 
         private static Type GetServiceCacheType()
@@ -197,9 +204,18 @@ namespace SsmsQueryHistory.Capture
         {
             if (target == null)
                 return null;
-            return target.GetType()
-                .GetProperty(name, BindingFlags.Public | BindingFlags.Instance)?
-                .GetValue(target, null);
+
+            var key = (target.GetType(), name);
+            PropertyInfo property;
+            lock (PropertyCache)
+            {
+                if (!PropertyCache.TryGetValue(key, out property))
+                {
+                    property = key.Item1.GetProperty(name, BindingFlags.Public | BindingFlags.Instance);
+                    PropertyCache[key] = property;
+                }
+            }
+            return property?.GetValue(target, null);
         }
     }
 }
