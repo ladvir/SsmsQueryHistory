@@ -69,7 +69,8 @@ názvy interních serverů) a k nim login, uživatele Windows a cestu k souboru.
   aby bylo vidět, odkud dotaz pochází a proti čemu běžel. Pokud se historie čte z jiné než výchozí složky,
   okno na to upozorní – do takové složky může zapisovat i někdo jiný, dotaz proto před spuštěním zkontrolujte.
   Neplatné záznamy (bez id, času nebo textu) se při načítání zahazují.
-* **Mazání není bezpečné přepsání.** Smazání záznamu přepíše soubor historie, ale kopie mohou zůstat v zálohách,
+* **Mazání není bezpečné přepsání.** Smazání záznamu proudově zapíše zbytek měsíčního souboru do dočasného
+  souboru ve stejné složce a originál nahradí atomicky (`File.Replace`) – při chybě zůstane původní soubor celý. Soubor se tím přepíše, ale kopie mohou zůstat v zálohách,
   stínových kopiích, historii verzí OneDrive nebo ve volném místě disku/SSD. Pokud se do historie dostalo heslo,
   změňte heslo.
 

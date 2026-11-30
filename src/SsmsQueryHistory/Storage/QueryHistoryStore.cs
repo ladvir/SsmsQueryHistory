@@ -19,6 +19,7 @@ namespace SsmsQueryHistory.Storage
     {
         private const string FilePrefix = "history-";
         private const string FileExtension = ".jsonl";
+        private const string TempExtension = ".tmp";
         private static readonly TimeSpan LockTimeout = TimeSpan.FromSeconds(10);
         private static readonly Encoding Utf8NoBom = new UTF8Encoding(false);
         private static readonly DataContractJsonSerializer Serializer = new DataContractJsonSerializer(typeof(QueryHistoryEntry));
@@ -155,22 +156,94 @@ namespace SsmsQueryHistory.Storage
                         continue;
 
                     var ids = new HashSet<string>(group.Select(e => e.Id), StringComparer.Ordinal);
-                    var keptLines = new List<string>();
-                    foreach (var line in ReadLines(group.Key))
-                    {
-                        var entry = TryDeserialize(line);
-                        if (entry != null && ids.Contains(entry.Id))
-                        {
-                            deleted++;
-                            continue;
-                        }
-                        keptLines.Add(line);
-                    }
-
-                    RewriteFile(group.Key, keptLines);
+                    deleted += RemoveFromFile(group.Key, ids);
                 }
             });
             return deleted;
+        }
+
+        /// <summary>
+        /// Odstraní řádky se zadanými Id. Soubor se čte i zapisuje proudově (bez načtení do paměti) do dočasného
+        /// souboru ve stejné složce a originál se nahradí atomicky (File.Replace = ReplaceFile na stejném svazku).
+        /// Při jakékoliv chybě zůstane původní soubor beze změny. Volá se pod zámkem.
+        /// </summary>
+        private static int RemoveFromFile(string path, HashSet<string> ids)
+        {
+            var tmp = path + "." + Guid.NewGuid().ToString("N") + TempExtension;
+            var removed = 0;
+            var kept = 0;
+            try
+            {
+                using (var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var reader = new StreamReader(input, Utf8NoBom))
+                using (var output = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                using (var writer = new StreamWriter(output, Utf8NoBom))
+                {
+                    writer.NewLine = "\n";
+                    string line;
+                    while ((line = reader.ReadLine()) != null)
+                    {
+                        if (line.Length == 0)
+                            continue;
+
+                        // Rychlé předběžné vyřazení: řádek bez žádného z hledaných Id nemusíme deserializovat.
+                        if (ContainsAnyId(line, ids))
+                        {
+                            var entry = TryDeserialize(line);
+                            if (entry != null && ids.Contains(entry.Id))
+                            {
+                                removed++;
+                                continue;
+                            }
+                        }
+
+                        writer.WriteLine(line);
+                        kept++;
+                    }
+
+                    writer.Flush();
+                    output.Flush(true); // data na disku dřív, než nahradíme originál
+                }
+
+                if (removed == 0)
+                    return 0;
+
+                if (kept == 0)
+                    File.Delete(path);
+                else
+                    File.Replace(tmp, path, null, true);
+
+                return removed;
+            }
+            finally
+            {
+                TryDeleteFile(tmp);
+            }
+        }
+
+        private static bool ContainsAnyId(string line, HashSet<string> ids)
+        {
+            foreach (var id in ids)
+            {
+                if (line.IndexOf(id, StringComparison.Ordinal) >= 0)
+                    return true;
+            }
+            return false;
+        }
+
+        private static void TryDeleteFile(string path)
+        {
+            try
+            {
+                if (File.Exists(path))
+                    File.Delete(path);
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
         }
 
         /// <summary>
@@ -193,6 +266,13 @@ namespace SsmsQueryHistory.Storage
                         File.Delete(file.Path);
                         removed++;
                     }
+                }
+
+                // Pozůstatky přerušeného mazání (dočasné soubory starší než hodina).
+                foreach (var tmp in Directory.EnumerateFiles(Folder, FilePrefix + "*" + FileExtension + ".*" + TempExtension))
+                {
+                    if (File.GetLastWriteTimeUtc(tmp) < DateTime.UtcNow.AddHours(-1))
+                        TryDeleteFile(tmp);
                 }
             });
             return removed;
@@ -259,36 +339,6 @@ namespace SsmsQueryHistory.Storage
                         yield return entry;
                 }
             }
-        }
-
-        private static List<string> ReadLines(string path)
-        {
-            var lines = new List<string>();
-            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-            using (var reader = new StreamReader(stream, Utf8NoBom))
-            {
-                string line;
-                while ((line = reader.ReadLine()) != null)
-                {
-                    if (line.Length > 0)
-                        lines.Add(line);
-                }
-            }
-            return lines;
-        }
-
-        private static void RewriteFile(string path, List<string> lines)
-        {
-            if (lines.Count == 0)
-            {
-                File.Delete(path);
-                return;
-            }
-
-            var tmp = path + ".tmp";
-            File.WriteAllText(tmp, string.Join("\n", lines) + "\n", Utf8NoBom);
-            File.Copy(tmp, path, true);
-            File.Delete(tmp);
         }
 
         private IEnumerable<(string Path, DateTime Month)> GetFiles()
