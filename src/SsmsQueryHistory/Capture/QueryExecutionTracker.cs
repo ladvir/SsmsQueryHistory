@@ -70,12 +70,18 @@ namespace SsmsQueryHistory.Capture
                     return;
 
                 // Na UI vlákně (DTE je COM svázané s UI) se dělá jen nezbytné minimum: přečíst text
-                // (nanejvýš MaxQueryLength znaků) a údaje o připojení. Vše ostatní běží na pozadí.
+                // a údaje o připojení. Vše ostatní běží na pozadí.
+                // Dotaz delší než limit se NEUKLÁDÁ vůbec: zkrácený text by nešlo spolehlivě ověřit
+                // (značka --nohistory nebo vylučovací výraz za limitem, heslo přeseknuté na hranici maskování).
                 var maxLength = options?.MaxQueryLength ?? GeneralOptionsPage.DefaultMaxQueryLength;
-                bool truncated;
-                var query = GetQueryText(maxLength, out truncated);
-                if (string.IsNullOrEmpty(query))
+                int length;
+                var query = GetQueryText(maxLength, out length);
+                if (query == null)
+                {
+                    if (length > 0)
+                        Log.Warning($"Spuštěný dotaz má {length} znaků (limit {maxLength}), do historie se neuloží.");
                     return;
+                }
 
                 var connection = SsmsIntegration.TryGetActiveConnection(_dte);
                 var entry = QueryHistoryEntry.Create(query, DateTimeOffset.Now);
@@ -85,7 +91,6 @@ namespace SsmsQueryHistory.Capture
                 entry.Login = options == null || options.StoreLogin ? connection.Login : null;
                 entry.WindowsUser = options != null && options.StoreWindowsUser ? WindowsUser : null;
                 entry.Document = SafeDocumentName(options?.DocumentStorage ?? DocumentStorageMode.FileName);
-                entry.Truncated = truncated;
 
                 var store = _package.Store;
                 if (store == null)
@@ -123,13 +128,14 @@ namespace SsmsQueryHistory.Capture
         }
 
         /// <summary>
-        /// Stejně jako SSMS: označený text, jinak celý dokument. Délka se zjistí z pozic (levné)
-        /// a čte se nanejvýš <paramref name="maxLength"/> znaků, takže obří skript nezdrží spuštění.
+        /// Stejně jako SSMS: označený text, jinak celý dokument. Délka se zjistí z pozic (levné);
+        /// je-li větší než <paramref name="maxLength"/>, text se vůbec nečte a vrátí se null
+        /// (v <paramref name="length"/> zůstane zjištěná délka). Obří skript tak nezdrží spuštění.
         /// </summary>
-        private string GetQueryText(int maxLength, out bool truncated)
+        private string GetQueryText(int maxLength, out int length)
         {
             ThreadHelper.ThrowIfNotOnUIThread();
-            truncated = false;
+            length = 0;
 
             var document = _dte.ActiveDocument;
             var textDocument = document?.Object("TextDocument") as TextDocument;
@@ -150,18 +156,18 @@ namespace SsmsQueryHistory.Capture
                 end = textDocument.EndPoint;
             }
 
-            var length = end.AbsoluteCharOffset - start.AbsoluteCharOffset;
+            length = end.AbsoluteCharOffset - start.AbsoluteCharOffset;
             if (length <= 0)
-                return null;
-
-            var editPoint = start.CreateEditPoint();
-            if (maxLength > 0 && length > maxLength)
             {
-                truncated = true;
-                return editPoint.GetText(maxLength);
+                length = 0;
+                return null;
             }
 
-            return editPoint.GetText(end);
+            if (maxLength > 0 && length > maxLength)
+                return null;
+
+            // Celý text – nikdy ne jen jeho začátek.
+            return start.CreateEditPoint().GetText(end);
         }
 
         private string SafeDocumentName(DocumentStorageMode mode)

@@ -39,12 +39,12 @@ namespace SsmsQueryHistory.Options
 
         [Category("Záznam")]
         [DisplayName("Maximální délka ukládaného dotazu (znaků)")]
-        [Description("Delší skripty se uloží zkrácené (označené jako zkrácené), aby čtení obřího dokumentu nezdrželo spuštění dotazu. 10000–50000000.")]
+        [Description("Delší dotazy se do historie neukládají vůbec (jen varování v ActivityLogu): čtení obřího dokumentu by zdrželo spuštění a zkrácený text by nešlo spolehlivě ověřit (--nohistory, vylučovací výraz, maskování hesel). 10000–10000000.")]
         [DefaultValue(DefaultMaxQueryLength)]
         public int MaxQueryLength
         {
             get => _maxQueryLength;
-            set => _maxQueryLength = Math.Min(50000000, Math.Max(10000, value));
+            set => _maxQueryLength = Math.Min(10000000, Math.Max(10000, value)); // pod limitem fronty zápisu (HistoryWriter)
         }
 
         [Category("Citlivá data")]
