@@ -113,7 +113,10 @@ SSMS 21+ neinstaluje rozšíření přes VSIXInstaller – rozšíření se rozb
 
 Skript před zásahem do SSMS ověří každou položku archivu (odmítne absolutní cesty, `..` a cíle mimo složku
 rozšíření), zkontroluje identitu balíčku a vypíše jeho SHA-256. Otisk lze vynutit parametrem
-`-ExpectedSha256 <hex>`. Rozbaluje se nejdřív do dočasné složky; původní instalace se nahradí až po úspěšné
+`-ExpectedSha256 <hex>`. Rozbaluje se nejdřív do dočasné složky v `%ProgramData%`, která vzniká rovnou
+s oprávněním jen pro Administrators a SYSTEM (ne do uživatelského `%TEMP%`, kam by mohl zasahovat neelevovaný
+proces); VSIX se do ní předem zkopíruje a otisk i rozbalení se dělají z kopie. Na celé cestě se kontrolují reparse
+pointy (junction, symlink) a v takovém případě se instalace zastaví. Původní instalace se nahradí až po úspěšné
 validaci a při chybě kopírování se vrátí zpět. Instalujte jen VSIX, který jste sami sestavili nebo jehož otisk znáte.
 
 Ručně: obsah `.vsix` (je to ZIP) rozbalte do
