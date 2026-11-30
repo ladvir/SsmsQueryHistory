@@ -166,7 +166,12 @@ namespace SsmsQueryHistory.Storage
             {
                 using (var ms = new MemoryStream(Utf8NoBom.GetBytes(line)))
                 {
-                    return Serializer.ReadObject(ms) as QueryHistoryEntry;
+                    var entry = Serializer.ReadObject(ms) as QueryHistoryEntry;
+                    // Záznam bez identifikátoru, času nebo textu je neplatný (poškozený či podvržený soubor).
+                    if (entry == null || string.IsNullOrEmpty(entry.Id) || entry.Query == null
+                        || entry.ExecutedAt == DateTimeOffset.MinValue)
+                        return null;
+                    return entry;
                 }
             }
             catch (Exception)

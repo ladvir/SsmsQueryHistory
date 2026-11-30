@@ -40,6 +40,7 @@ Nově spuštěné dotazy se do otevřeného okna přidávají automaticky.
 | Zaznamenávat spuštěné dotazy | zapnuto                          |
 | Maskovat hesla a tajné hodnoty | zapnuto                         |
 | Nezaznamenávat dotazy odpovídající výrazu | prázdné              |
+| Při otevření vložit hlavičku s původem | zapnuto                 |
 | Složka s historií           | prázdné = `%LOCALAPPDATA%\SsmsQueryHistory` |
 | Uchovávat historii (dní)    | 365 (0 = navždy)                  |
 
@@ -58,6 +59,11 @@ názvy interních serverů) a k nim login, uživatele Windows a cestu k souboru.
   (bez dědění). Existující složku nemění, ale pokud je na síťové cestě, v OneDrive nebo čitelná pro
   Everyone / Users / Authenticated Users, zobrazí v okně historie upozornění a zapíše ho do ActivityLogu.
   Doporučení: ponechat výchozí `%LOCALAPPDATA%\SsmsQueryHistory`, nepoužívat sdílené ani synchronizované složky.
+* **Obsah historie není důvěryhodný sám o sobě.** Dotaz z historie se jen vloží do nového editoru, nikdy se
+  nespouští automaticky. Nad text se vloží komentář s časem, serverem a databází původního spuštění (lze vypnout),
+  aby bylo vidět, odkud dotaz pochází a proti čemu běžel. Pokud se historie čte z jiné než výchozí složky,
+  okno na to upozorní – do takové složky může zapisovat i někdo jiný, dotaz proto před spuštěním zkontrolujte.
+  Neplatné záznamy (bez id, času nebo textu) se při načítání zahazují.
 * **Mazání není bezpečné přepsání.** Smazání záznamu přepíše soubor historie, ale kopie mohou zůstat v zálohách,
   stínových kopiích, historii verzí OneDrive nebo ve volném místě disku/SSD. Pokud se do historie dostalo heslo,
   změňte heslo.

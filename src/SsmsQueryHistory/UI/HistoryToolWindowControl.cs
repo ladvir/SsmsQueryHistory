@@ -231,6 +231,14 @@ namespace SsmsQueryHistory.UI
         private void UpdateWarning()
         {
             var warning = _package?.StorageWarning;
+            var folder = _package?.Store?.Folder;
+            if (folder != null && !string.Equals(folder.TrimEnd('\\'), QueryHistoryStore.DefaultFolder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+            {
+                // Do vlastní (potenciálně sdílené) složky může zapisovat i někdo jiný.
+                warning = (warning == null ? string.Empty : warning + " ")
+                          + "Historie se čte z vlastní složky " + folder + " – její obsah nemusí pocházet od vás, znovu otevřené dotazy před spuštěním zkontrolujte.";
+            }
+
             _warningText.Text = warning == null
                 ? string.Empty
                 : "⚠ " + warning + " Historie obsahuje text dotazů v čitelné podobě (Tools → Options → SQL Query History).";
@@ -316,11 +324,31 @@ namespace SsmsQueryHistory.UI
             if (row == null || _package?.Dte == null)
                 return;
 
-            if (!SsmsIntegration.TryOpenInNewQueryWindow(_package.Dte, row.Query))
+            // Dotaz se jen vloží do editoru, nikdy se nespouští. Hlavička ukazuje původ (čas, server, databázi),
+            // aby bylo vidět, odkud text pochází, než ho uživatel spustí – třeba proti jinému serveru.
+            var text = _package.Options?.InsertOriginHeader != false
+                ? BuildOriginHeader(row) + row.Query
+                : row.Query;
+
+            if (!SsmsIntegration.TryOpenInNewQueryWindow(_package.Dte, text))
             {
-                if (TrySetClipboard(row.Query))
+                if (TrySetClipboard(text))
                     ShowMessage("Nové okno dotazu se nepodařilo otevřít. Text dotazu je ve schránce.", OLEMSGICON.OLEMSGICON_INFO);
             }
+        }
+
+        internal static string BuildOriginHeader(HistoryRow row)
+        {
+            var parts = new List<string> { row.ExecutedAtText };
+            if (!string.IsNullOrEmpty(row.Server)) parts.Add("server " + SingleLine(row.Server));
+            if (!string.IsNullOrEmpty(row.Database)) parts.Add("databáze " + SingleLine(row.Database));
+            return "-- Z historie dotazů (" + string.Join(", ", parts) + ") – před spuštěním zkontrolujte text i připojení."
+                   + Environment.NewLine;
+        }
+
+        private static string SingleLine(string value)
+        {
+            return value.Replace("\r", " ").Replace("\n", " ");
         }
 
         private void CopySelected()

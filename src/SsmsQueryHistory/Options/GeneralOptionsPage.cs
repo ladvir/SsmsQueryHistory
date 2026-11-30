@@ -32,6 +32,12 @@ namespace SsmsQueryHistory.Options
         [DefaultValue("")]
         public string ExcludePattern { get; set; } = string.Empty;
 
+        [Category("Okno historie")]
+        [DisplayName("Při otevření vložit hlavičku s původem")]
+        [Description("Při otevření dotazu z historie se nad něj vloží komentář s časem, serverem a databází původního spuštění. Dotaz se nikdy automaticky nespouští.")]
+        [DefaultValue(true)]
+        public bool InsertOriginHeader { get; set; } = true;
+
         [Category("Úložiště")]
         [DisplayName("Složka s historií")]
         [Description("Kam se ukládají soubory history-YYYY-MM.jsonl. Prázdné = %LOCALAPPDATA%\\SsmsQueryHistory. Lze použít proměnné prostředí. Historie obsahuje text dotazů v čitelné podobě – nepoužívejte sdílenou ani synchronizovanou složku.")]
