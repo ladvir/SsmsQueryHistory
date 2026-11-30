@@ -18,7 +18,6 @@ namespace SsmsQueryHistory.UI
             ExecutedAtText = ExecutedAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
             DocumentName = SafeFileName(entry.Document);
             Preview = MakePreview(entry.Query);
-            SearchText = string.Join("\n", entry.Query, entry.Server, entry.Database, entry.Login, entry.Document, ExecutedAtText);
         }
 
         public QueryHistoryEntry Entry { get; }
@@ -39,17 +38,7 @@ namespace SsmsQueryHistory.UI
 
         public string Query => Entry.Query;
 
-        internal string SearchText { get; }
-
-        internal bool Matches(string[] terms)
-        {
-            foreach (var term in terms)
-            {
-                if (SearchText.IndexOf(term, StringComparison.OrdinalIgnoreCase) < 0)
-                    return false;
-            }
-            return true;
-        }
+        internal bool Matches(string[] terms) => QueryHistoryFilter.Matches(Entry, terms);
 
         private static string MakePreview(string query)
         {

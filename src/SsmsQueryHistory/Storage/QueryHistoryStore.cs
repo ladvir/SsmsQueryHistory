@@ -59,33 +59,67 @@ namespace SsmsQueryHistory.Storage
         }
 
         /// <summary>
-        /// Načte záznamy spuštěné od <paramref name="fromLocal"/> (včetně) do <paramref name="toLocal"/> (vyjma).
-        /// Null znamená bez omezení. Výsledek je seřazený od nejnovějšího.
+        /// Najde nejvýš <paramref name="maxCount"/> nejnovějších záznamů spuštěných od <paramref name="fromLocal"/>
+        /// (včetně) do <paramref name="toLocal"/> (vyjma), které obsahují všechna slova z <paramref name="terms"/>.
+        /// Soubory se čtou postupně od nejnovějšího měsíce a řádek po řádku; jakmile je limit naplněný,
+        /// starší měsíce se už nečtou. V paměti je tak nanejvýš limit + odpovídající záznamy jednoho měsíce.
         /// </summary>
-        public List<QueryHistoryEntry> Load(DateTime? fromLocal, DateTime? toLocal)
+        public QueryHistorySearchResult Search(DateTime? fromLocal, DateTime? toLocal, string[] terms, int maxCount,
+            CancellationToken cancellationToken = default(CancellationToken))
         {
+            if (maxCount <= 0)
+                maxCount = int.MaxValue;
+
             var result = new List<QueryHistoryEntry>();
             if (!Directory.Exists(Folder))
-                return result;
+                return new QueryHistorySearchResult(result, false);
 
-            foreach (var file in GetFiles())
+            var files = GetFiles()
+                .Where(f => !(fromLocal.HasValue && f.Month.AddMonths(1) <= fromLocal.Value))
+                .Where(f => !(toLocal.HasValue && f.Month >= toLocal.Value))
+                .OrderByDescending(f => f.Month)
+                .ToList();
+
+            var truncated = false;
+            foreach (var file in files)
             {
-                if (fromLocal.HasValue && file.Month.AddMonths(1) <= fromLocal.Value)
-                    continue;
-                if (toLocal.HasValue && file.Month >= toLocal.Value)
-                    continue;
+                cancellationToken.ThrowIfCancellationRequested();
 
-                foreach (var entry in ReadFile(file.Path))
+                var monthMatches = new List<QueryHistoryEntry>();
+                foreach (var entry in ReadFile(file.Path, terms, cancellationToken))
                 {
                     var local = entry.ExecutedAt.LocalDateTime;
                     if (fromLocal.HasValue && local < fromLocal.Value) continue;
                     if (toLocal.HasValue && local >= toLocal.Value) continue;
-                    result.Add(entry);
+                    if (!QueryHistoryFilter.Matches(entry, terms)) continue;
+                    monthMatches.Add(entry);
+                }
+
+                monthMatches.Sort((a, b) => b.ExecutedAt.CompareTo(a.ExecutedAt));
+                var free = maxCount - result.Count;
+                if (monthMatches.Count > free)
+                {
+                    result.AddRange(monthMatches.Take(free));
+                    truncated = true;
+                    break;
+                }
+
+                result.AddRange(monthMatches);
+                if (result.Count == maxCount)
+                {
+                    // Limit je přesně naplněný – zjistíme jen, jestli ve starších měsících něco zbývá.
+                    truncated = files.SkipWhile(f => f.Path != file.Path).Skip(1).Any();
+                    break;
                 }
             }
 
-            result.Sort((a, b) => b.ExecutedAt.CompareTo(a.ExecutedAt));
-            return result;
+            return new QueryHistorySearchResult(result, truncated);
+        }
+
+        /// <summary>Všechny záznamy v rozsahu (bez limitu) – pro testy a export.</summary>
+        public List<QueryHistoryEntry> Load(DateTime? fromLocal, DateTime? toLocal)
+        {
+            return Search(fromLocal, toLocal, null, 0).Entries;
         }
 
         /// <summary>Smaže zadané záznamy (podle Id). Vrací počet skutečně smazaných.</summary>
@@ -181,23 +215,33 @@ namespace SsmsQueryHistory.Storage
             }
         }
 
-        private IEnumerable<QueryHistoryEntry> ReadFile(string path)
+        /// <summary>Čte soubor řádek po řádku (bez načtení celého souboru do paměti).</summary>
+        private static IEnumerable<QueryHistoryEntry> ReadFile(string path, string[] terms, CancellationToken cancellationToken)
         {
-            List<string> lines;
+            FileStream stream;
             try
             {
-                lines = ReadLines(path);
+                stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             }
             catch (IOException)
             {
                 yield break;
             }
 
-            foreach (var line in lines)
+            using (stream)
+            using (var reader = new StreamReader(stream, Utf8NoBom))
             {
-                var entry = TryDeserialize(line);
-                if (entry != null)
-                    yield return entry;
+                string line;
+                while ((line = reader.ReadLine()) != null)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (line.Length == 0 || !QueryHistoryFilter.MayMatchRawLine(line, terms))
+                        continue;
+
+                    var entry = TryDeserialize(line);
+                    if (entry != null)
+                        yield return entry;
+                }
             }
         }
 

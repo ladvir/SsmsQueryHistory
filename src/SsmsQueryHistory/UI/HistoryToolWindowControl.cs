@@ -5,6 +5,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -40,6 +41,9 @@ namespace SsmsQueryHistory.UI
         private string[] _terms = new string[0];
         private DateTime? _currentFrom;
         private int _loadVersion;
+        private int _maxResults = 5000;
+        private bool _truncated;
+        private CancellationTokenSource _searchCts;
 
         public HistoryToolWindowControl(SsmsQueryHistoryPackage package)
         {
@@ -154,7 +158,7 @@ namespace SsmsQueryHistory.UI
             Content = root;
 
             _filterTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
-            _filterTimer.Tick += (s, e) => { _filterTimer.Stop(); ApplyFilter(); };
+            _filterTimer.Tick += (s, e) => { _filterTimer.Stop(); Reload(); };
 
             if (_package != null)
             {
@@ -169,6 +173,10 @@ namespace SsmsQueryHistory.UI
         // Načítání a filtrování
         // =====================================================================
 
+        /// <summary>
+        /// Hledání probíhá v úložišti (ne nad načtenými řádky): přečte se jen tolik měsíců,
+        /// kolik je potřeba pro limit nejnovějších odpovídajících záznamů. Předchozí hledání se zruší.
+        /// </summary>
         public void Reload()
         {
             var store = _package?.Store;
@@ -180,15 +188,25 @@ namespace SsmsQueryHistory.UI
 
             var range = _rangeCombo.SelectedItem as RangeOption ?? RangeOption.All[2];
             var from = range.GetFrom(DateTime.Now);
+            var terms = QueryHistoryFilter.ParseTerms(_searchBox.Text);
+            var maxResults = _package.Options?.MaxResults ?? 5000;
             var version = ++_loadVersion;
-            _statusText.Text = "Načítám…";
+            _statusText.Text = "Hledám…";
+
+            _searchCts?.Cancel();
+            var cts = new CancellationTokenSource();
+            _searchCts = cts;
 
             _ = ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
             {
-                List<QueryHistoryEntry> entries;
+                QueryHistorySearchResult result;
                 try
                 {
-                    entries = await Task.Run(() => store.Load(from, null));
+                    result = await Task.Run(() => store.Search(from, null, terms, maxResults, cts.Token), cts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    return; // nahrazeno novějším hledáním
                 }
                 catch (Exception ex)
                 {
@@ -198,13 +216,16 @@ namespace SsmsQueryHistory.UI
                     return;
                 }
 
-                var rows = entries.Select(e => new HistoryRow(e)).ToList();
+                var rows = result.Entries.Select(e => new HistoryRow(e)).ToList();
 
                 await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
                 if (version != _loadVersion)
                     return; // mezitím se spustilo novější načítání
 
                 _currentFrom = from;
+                _terms = terms;
+                _maxResults = maxResults;
+                _truncated = result.Truncated;
                 SetRows(rows);
                 UpdateWarning();
             });
@@ -221,7 +242,6 @@ namespace SsmsQueryHistory.UI
             var view = CollectionViewSource.GetDefaultView(_rows);
             foreach (var sort in sorts)
                 view.SortDescriptions.Add(sort);
-            view.Filter = FilterRow;
 
             UpdateStatus();
             if (_grid.Items.Count > 0 && _grid.SelectedItem == null)
@@ -245,26 +265,11 @@ namespace SsmsQueryHistory.UI
             _warningBanner.Visibility = warning == null ? Visibility.Collapsed : Visibility.Visible;
         }
 
-        private void ApplyFilter()
-        {
-            _terms = (_searchBox.Text ?? string.Empty)
-                .Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-            CollectionViewSource.GetDefaultView(_rows)?.Refresh();
-            UpdateStatus();
-        }
-
-        private bool FilterRow(object item)
-        {
-            var row = item as HistoryRow;
-            return row != null && (_terms.Length == 0 || row.Matches(_terms));
-        }
-
         private void UpdateStatus()
         {
-            var shown = _grid.Items.Count;
-            _statusText.Text = shown == _rows.Count
-                ? $"{_rows.Count} záznamů"
-                : $"{shown} z {_rows.Count} záznamů";
+            _statusText.Text = _truncated
+                ? $"Zobrazeno nejnovějších {_rows.Count} záznamů – starší najdete zpřesněním hledání nebo období."
+                : $"{_rows.Count} záznamů";
         }
 
         private void OnEntryRecorded(object sender, QueryHistoryEntry entry)
@@ -274,10 +279,17 @@ namespace SsmsQueryHistory.UI
                 await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
                 if (_currentFrom.HasValue && entry.ExecutedAt.LocalDateTime < _currentFrom.Value)
                     return;
+                if (!QueryHistoryFilter.Matches(entry, _terms))
+                    return;
                 if (_rows.Any(r => r.Entry.Id == entry.Id))
                     return;
 
                 _rows.Insert(0, new HistoryRow(entry));
+                if (_rows.Count > _maxResults)
+                {
+                    _rows.RemoveAt(_rows.Count - 1);
+                    _truncated = true;
+                }
                 UpdateStatus();
             });
         }

@@ -22,6 +22,9 @@ U každého spuštění se uloží:
 * **Hledat** – všechna zadaná slova musí být v textu dotazu, serveru, databázi, loginu nebo názvu souboru.
   `Esc` vymaže filtr, šipka dolů přeskočí do seznamu.
 * **Období** – dnes / 7 / 30 / 90 dní / rok / vše.
+* Hledá se přímo v souborech historie, od nejnovějšího měsíce, a načte se nejvýš *Maximální počet zobrazených
+  záznamů* (výchozí 5000) nejnovějších shod – i u velké historie zůstane spotřeba paměti omezená.
+  Když je výsledků víc, stavový řádek to ukáže; starší záznamy najdete zpřesněním hledání nebo období.
 * Kliknutím na hlavičku sloupce se řadí (sloupec *Spuštěno* řadí podle skutečného času).
 * Dole se zobrazuje celý text vybraného dotazu.
 * **Dvojklik / Enter** – otevře dotaz v novém okně dotazu.
@@ -41,6 +44,7 @@ Nově spuštěné dotazy se do otevřeného okna přidávají automaticky.
 | Maskovat hesla a tajné hodnoty | zapnuto                         |
 | Nezaznamenávat dotazy odpovídající výrazu | prázdné              |
 | Při otevření vložit hlavičku s původem | zapnuto                 |
+| Maximální počet zobrazených záznamů | 5000                       |
 | Složka s historií           | prázdné = `%LOCALAPPDATA%\SsmsQueryHistory` |
 | Uchovávat historii (dní)    | 365 (0 = navždy)                  |
 

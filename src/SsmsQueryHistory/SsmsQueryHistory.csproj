@@ -83,6 +83,7 @@
     <Compile Include="SsmsQueryHistoryPackage.cs" />
     <Compile Include="Storage\FolderSecurity.cs" />
     <Compile Include="Storage\QueryHistoryEntry.cs" />
+    <Compile Include="Storage\QueryHistoryFilter.cs" />
     <Compile Include="Storage\QueryHistoryStore.cs" />
     <Compile Include="UI\HistoryRow.cs" />
     <Compile Include="UI\HistoryToolWindow.cs" />

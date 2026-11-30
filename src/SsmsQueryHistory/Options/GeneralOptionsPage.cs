@@ -13,6 +13,7 @@ namespace SsmsQueryHistory.Options
     public sealed class GeneralOptionsPage : DialogPage
     {
         private int _retentionDays = 365;
+        private int _maxResults = 5000;
 
         [Category("Záznam")]
         [DisplayName("Zaznamenávat spuštěné dotazy")]
@@ -37,6 +38,16 @@ namespace SsmsQueryHistory.Options
         [Description("Při otevření dotazu z historie se nad něj vloží komentář s časem, serverem a databází původního spuštění. Dotaz se nikdy automaticky nespouští.")]
         [DefaultValue(true)]
         public bool InsertOriginHeader { get; set; } = true;
+
+        [Category("Okno historie")]
+        [DisplayName("Maximální počet zobrazených záznamů")]
+        [Description("Okno načte nejvýš tolik nejnovějších odpovídajících záznamů (100–100000). Starší najdete zpřesněním hledání nebo období.")]
+        [DefaultValue(5000)]
+        public int MaxResults
+        {
+            get => _maxResults;
+            set => _maxResults = Math.Min(100000, Math.Max(100, value));
+        }
 
         [Category("Úložiště")]
         [DisplayName("Složka s historií")]
