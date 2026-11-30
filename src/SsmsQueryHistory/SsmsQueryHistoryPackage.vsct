@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CommandTable xmlns="http://schemas.microsoft.com/VisualStudio/2005-10-18/CommandTable" xmlns:xs="http://www.w3.org/2001/XMLSchema">
+
+  <Extern href="stdidcmd.h" />
+  <Extern href="vsshlids.h" />
+  <Include href="KnownImageIds.vsct" />
+
+  <Commands package="guidSsmsQueryHistoryPackage">
+    <Groups>
+      <!-- Vlastní skupina v menu Tools -->
+      <Group guid="guidSsmsQueryHistoryCmdSet" id="ToolsMenuGroup" priority="0x0600">
+        <Parent guid="guidSHLMainMenu" id="IDM_VS_MENU_TOOLS" />
+      </Group>
+    </Groups>
+
+    <Buttons>
+      <Button guid="guidSsmsQueryHistoryCmdSet" id="ShowHistoryWindowCommandId" priority="0x0100" type="Button">
+        <Parent guid="guidSsmsQueryHistoryCmdSet" id="ToolsMenuGroup" />
+        <Icon guid="ImageCatalogGuid" id="History" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
+        <Strings>
+          <ButtonText>Historie dotazů</ButtonText>
+          <CanonicalName>.SsmsQueryHistory.ShowWindow</CanonicalName>
+          <LocCanonicalName>.SsmsQueryHistory.ShowWindow</LocCanonicalName>
+        </Strings>
+      </Button>
+    </Buttons>
+  </Commands>
+
+  <CommandPlacements>
+    <!-- Stejný příkaz i ve View → Other Windows -->
+    <CommandPlacement guid="guidSsmsQueryHistoryCmdSet" id="ShowHistoryWindowCommandId" priority="0x0100">
+      <Parent guid="guidSHLMainMenu" id="IDG_VS_WNDO_OTRWNDWS1" />
+    </CommandPlacement>
+  </CommandPlacements>
+
+  <KeyBindings>
+    <KeyBinding guid="guidSsmsQueryHistoryCmdSet" id="ShowHistoryWindowCommandId" editor="guidVSStd97" key1="H" mod1="Control Shift Alt" />
+  </KeyBindings>
+
+  <Symbols>
+    <GuidSymbol name="guidSsmsQueryHistoryPackage" value="{DF6CF03D-AC9D-4B22-BCA9-9E89BCBC11C7}" />
+
+    <GuidSymbol name="guidSsmsQueryHistoryCmdSet" value="{D76768AD-42CE-4BF7-AF0C-94CB38B82C12}">
+      <IDSymbol name="ToolsMenuGroup" value="0x1020" />
+      <IDSymbol name="ShowHistoryWindowCommandId" value="0x0100" />
+    </GuidSymbol>
+  </Symbols>
+</CommandTable>

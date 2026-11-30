@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
+  <Metadata>
+    <Identity Id="SsmsQueryHistory.3036CA1E-F572-4635-8F66-184F99A589E9" Version="1.0.0" Language="en-US" Publisher="ladvir" />
+    <DisplayName>SSMS Query History</DisplayName>
+    <Description xml:space="preserve">Ukládá každý spuštěný dotaz (text, datum a čas, server, databáze) a umožňuje historii procházet, filtrovat a znovu otevírat přímo v SSMS.</Description>
+    <MoreInfo>https://github.com/ladvir/SsmsQueryHistory</MoreInfo>
+    <Tags>SSMS;SQL;history;query</Tags>
+  </Metadata>
+  <Installation AllUsers="true">
+    <!-- SSMS 21 a novější (64bitový shell VS 2022) -->
+    <InstallationTarget Id="Microsoft.VisualStudio.Ssms" Version="[21.0,)">
+      <ProductArchitecture>amd64</ProductArchitecture>
+    </InstallationTarget>
+  </Installation>
+  <Dependencies>
+    <Dependency Id="Microsoft.Framework.NDP" DisplayName="Microsoft .NET Framework" d:Source="Manual" Version="[4.8,)" />
+  </Dependencies>
+  <Prerequisites>
+    <Prerequisite Id="Microsoft.VisualStudio.Component.CoreEditor" Version="[17.0,)" DisplayName="Visual Studio core editor" />
+  </Prerequisites>
+  <Assets>
+    <Asset Type="Microsoft.VisualStudio.VsPackage" d:Source="Project" d:ProjectName="%CurrentProject%" Path="|%CurrentProject%;PkgdefProjectOutputGroup|" />
+  </Assets>
+</PackageManifest>

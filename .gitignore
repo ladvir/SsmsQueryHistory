@@ -1,0 +1,15 @@
+# Build
+[Bb]in/
+[Oo]bj/
+*.vsix
+
+# IDE
+.vs/
+.idea/
+*.user
+*.suo
+*.DotSettings.user
+
+# NuGet
+packages/
+*.nupkg

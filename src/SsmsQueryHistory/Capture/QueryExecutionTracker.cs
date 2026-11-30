@@ -1,0 +1,142 @@
+using System;
+using EnvDTE;
+using EnvDTE80;
+using Microsoft.VisualStudio.Shell;
+using SsmsQueryHistory.Storage;
+using Task = System.Threading.Tasks.Task;
+
+namespace SsmsQueryHistory.Capture
+{
+    /// <summary>
+    /// Poslouchá příkaz SSMS "Query.Execute" (F5, Ctrl+E, tlačítko Execute)
+    /// a před jeho provedením uloží text dotazu do historie.
+    /// </summary>
+    internal sealed class QueryExecutionTracker : IDisposable
+    {
+        private const string ExecuteCommandName = "Query.Execute";
+
+        private readonly DTE2 _dte;
+        private readonly SsmsQueryHistoryPackage _package;
+
+        // Reference na CommandEvents se musí držet, jinak ji GC uklidí a události přestanou chodit.
+        private CommandEvents _executeEvents;
+
+        public QueryExecutionTracker(DTE2 dte, SsmsQueryHistoryPackage package)
+        {
+            _dte = dte ?? throw new ArgumentNullException(nameof(dte));
+            _package = package ?? throw new ArgumentNullException(nameof(package));
+        }
+
+        public bool Start()
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+
+            Command command;
+            try
+            {
+                command = _dte.Commands.Item(ExecuteCommandName);
+            }
+            catch (ArgumentException)
+            {
+                Log.Warning("Příkaz " + ExecuteCommandName + " nebyl nalezen – historie se nebude zaznamenávat.");
+                return false;
+            }
+
+            _executeEvents = _dte.Events.get_CommandEvents(command.Guid, command.ID);
+            _executeEvents.BeforeExecute += OnBeforeExecute;
+            return true;
+        }
+
+        public void Dispose()
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            if (_executeEvents != null)
+            {
+                _executeEvents.BeforeExecute -= OnBeforeExecute;
+                _executeEvents = null;
+            }
+        }
+
+        private void OnBeforeExecute(string guid, int id, object customIn, object customOut, ref bool cancelDefault)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+
+            try
+            {
+                var options = _package.Options;
+                if (options != null && !options.Enabled)
+                    return;
+
+                var query = GetQueryText();
+                if (string.IsNullOrWhiteSpace(query))
+                    return;
+
+                var connection = SsmsIntegration.TryGetActiveConnection(_dte);
+                var entry = QueryHistoryEntry.Create(query, DateTimeOffset.Now);
+                entry.Server = connection.Server;
+                entry.Database = connection.Database;
+                entry.Login = connection.Login;
+                entry.WindowsUser = Environment.UserDomainName + "\\" + Environment.UserName;
+                entry.Document = SafeDocumentName();
+
+                var store = _package.Store;
+                if (store == null)
+                    return;
+
+                // Zápis na disk mimo UI vlákno, aby spuštění dotazu nic nezdrželo.
+                _ = Task.Run(() =>
+                {
+                    try
+                    {
+                        store.Append(entry);
+                        _package.OnEntryRecorded(entry);
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error("Uložení dotazu do historie selhalo.", ex);
+                    }
+                });
+            }
+            catch (Exception ex)
+            {
+                // Nikdy nesmíme zabránit spuštění dotazu.
+                Log.Error("Zpracování Query.Execute selhalo.", ex);
+            }
+        }
+
+        /// <summary>Stejně jako SSMS: označený text, jinak celý dokument.</summary>
+        private string GetQueryText()
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+
+            var document = _dte.ActiveDocument;
+            var textDocument = document?.Object("TextDocument") as TextDocument;
+            if (textDocument == null)
+                return null;
+
+            var selected = textDocument.Selection?.Text;
+            if (!string.IsNullOrEmpty(selected))
+                return selected;
+
+            return textDocument.StartPoint.CreateEditPoint().GetText(textDocument.EndPoint);
+        }
+
+        private string SafeDocumentName()
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            try
+            {
+                var document = _dte.ActiveDocument;
+                if (document == null)
+                    return null;
+
+                var fullName = document.FullName;
+                return string.IsNullOrEmpty(fullName) ? document.Name : fullName;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+    }
+}
