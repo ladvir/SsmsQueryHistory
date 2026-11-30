@@ -20,9 +20,21 @@ namespace SsmsQueryHistory.Options
         [DefaultValue(true)]
         public bool Enabled { get; set; } = true;
 
+        [Category("Citlivá data")]
+        [DisplayName("Maskovat hesla a tajné hodnoty")]
+        [Description("Před uložením nahradí hodnoty PASSWORD = '...', SECRET = '...', IDENTIFIED BY '...' a Password=/Pwd= v connection stringu za ***. Text v editoru se nemění.")]
+        [DefaultValue(true)]
+        public bool MaskSecrets { get; set; } = true;
+
+        [Category("Citlivá data")]
+        [DisplayName("Nezaznamenávat dotazy odpovídající výrazu")]
+        [Description("Regulární výraz (.NET, bez rozlišení velikosti písmen). Dotaz, který mu odpovídá, se do historie neuloží. Např.: CREATE\\s+LOGIN|sp_addlinkedsrvlogin|CREDENTIAL. Dotaz s komentářem --nohistory se neukládá nikdy.")]
+        [DefaultValue("")]
+        public string ExcludePattern { get; set; } = string.Empty;
+
         [Category("Úložiště")]
         [DisplayName("Složka s historií")]
-        [Description("Kam se ukládají soubory history-YYYY-MM.jsonl. Prázdné = %LOCALAPPDATA%\\SsmsQueryHistory. Lze použít proměnné prostředí, např. %USERPROFILE%\\OneDrive\\SsmsHistory.")]
+        [Description("Kam se ukládají soubory history-YYYY-MM.jsonl. Prázdné = %LOCALAPPDATA%\\SsmsQueryHistory. Lze použít proměnné prostředí. Historie obsahuje text dotazů v čitelné podobě – nepoužívejte sdílenou ani synchronizovanou složku.")]
         [DefaultValue("")]
         public string HistoryFolder { get; set; } = string.Empty;
 

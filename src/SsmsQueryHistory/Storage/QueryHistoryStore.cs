@@ -49,7 +49,7 @@ namespace SsmsQueryHistory.Storage
 
             WithLock(() =>
             {
-                Directory.CreateDirectory(Folder);
+                FolderSecurity.EnsurePrivateFolder(Folder);
                 using (var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite))
                 {
                     var bytes = Utf8NoBom.GetBytes(line);

@@ -38,11 +38,29 @@ Nově spuštěné dotazy se do otevřeného okna přidávají automaticky.
 | Volba                       | Výchozí                           |
 |-----------------------------|-----------------------------------|
 | Zaznamenávat spuštěné dotazy | zapnuto                          |
+| Maskovat hesla a tajné hodnoty | zapnuto                         |
+| Nezaznamenávat dotazy odpovídající výrazu | prázdné              |
 | Složka s historií           | prázdné = `%LOCALAPPDATA%\SsmsQueryHistory` |
 | Uchovávat historii (dní)    | 365 (0 = navždy)                  |
 
-Ve složce lze použít proměnné prostředí, např. `%USERPROFILE%\OneDrive\SsmsHistory` (historie pak bude i na dalších
-počítačích). Úklid starých záznamů probíhá při startu SSMS a maže celé měsíční soubory.
+Ve složce lze použít proměnné prostředí. Úklid starých záznamů probíhá při startu SSMS a maže celé měsíční soubory.
+
+## Bezpečnost a citlivá data
+
+Historie je **citlivá**: obsahuje text dotazů v čitelné podobě (mohou v něm být hesla, tokeny, osobní údaje,
+názvy interních serverů) a k nim login, uživatele Windows a cestu k souboru. Rozšíření data nešifruje.
+
+* **Maskování** (výchozí zapnuto) – před uložením nahradí `PASSWORD = '…'`, `SECRET = '…'`, `PASSWORD = 0x…`,
+  `IDENTIFIED BY '…'` a `Password=` / `Pwd=` v connection stringu za `***`. Je to heuristika, nezachytí všechno.
+* **Vynechání** – dotaz s komentářem `-- nohistory` (nebo `/* nohistory */`) se neuloží nikdy. Další dotazy lze
+  vyloučit regulárním výrazem v nastavení (např. `CREATE\s+LOGIN|sp_addlinkedsrvlogin|CREDENTIAL`).
+* **Oprávnění** – novou složku historie rozšíření zakládá s přístupem jen pro aktuálního uživatele a SYSTEM
+  (bez dědění). Existující složku nemění, ale pokud je na síťové cestě, v OneDrive nebo čitelná pro
+  Everyone / Users / Authenticated Users, zobrazí v okně historie upozornění a zapíše ho do ActivityLogu.
+  Doporučení: ponechat výchozí `%LOCALAPPDATA%\SsmsQueryHistory`, nepoužívat sdílené ani synchronizované složky.
+* **Mazání není bezpečné přepsání.** Smazání záznamu přepíše soubor historie, ale kopie mohou zůstat v zálohách,
+  stínových kopiích, historii verzí OneDrive nebo ve volném místě disku/SSD. Pokud se do historie dostalo heslo,
+  změňte heslo.
 
 ## Formát dat
 

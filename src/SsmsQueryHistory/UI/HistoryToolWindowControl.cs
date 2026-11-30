@@ -32,6 +32,8 @@ namespace SsmsQueryHistory.UI
         private readonly DataGrid _grid;
         private readonly TextBox _detailBox;
         private readonly TextBlock _statusText;
+        private readonly TextBlock _warningText;
+        private readonly Border _warningBanner;
         private readonly DispatcherTimer _filterTimer;
 
         private ObservableCollection<HistoryRow> _rows = new ObservableCollection<HistoryRow>();
@@ -76,6 +78,24 @@ namespace SsmsQueryHistory.UI
             DockPanel.SetDock(refreshButton, Dock.Left);
             topBar.Children.Add(refreshButton);
             topBar.Children.Add(_statusText);
+
+            // ---------- upozornění na umístění historie ----------
+            _warningText = new TextBlock { TextWrapping = TextWrapping.Wrap };
+            _warningText.SetResourceReference(TextBlock.ForegroundProperty, EnvironmentColors.ToolWindowTextBrushKey);
+            _warningBanner = new Border
+            {
+                Child = _warningText,
+                Padding = new Thickness(6, 3, 6, 3),
+                Margin = new Thickness(4, 0, 4, 4),
+                BorderThickness = new Thickness(1),
+                Visibility = Visibility.Collapsed
+            };
+            _warningBanner.SetResourceReference(Border.BorderBrushProperty, EnvironmentColors.ToolWindowBorderBrushKey);
+            _warningBanner.SetResourceReference(Border.BackgroundProperty, EnvironmentColors.ToolWindowBackgroundBrushKey);
+
+            var header = new StackPanel();
+            header.Children.Add(topBar);
+            header.Children.Add(_warningBanner);
 
             // ---------- mřížka ----------
             _grid = CreateGrid();
@@ -126,7 +146,7 @@ namespace SsmsQueryHistory.UI
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star), MinHeight = 40 });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            AddToRow(root, topBar, 0);
+            AddToRow(root, header, 0);
             AddToRow(root, _grid, 1);
             AddToRow(root, splitter, 2);
             AddToRow(root, _detailBox, 3);
@@ -186,6 +206,7 @@ namespace SsmsQueryHistory.UI
 
                 _currentFrom = from;
                 SetRows(rows);
+                UpdateWarning();
             });
         }
 
@@ -205,6 +226,15 @@ namespace SsmsQueryHistory.UI
             UpdateStatus();
             if (_grid.Items.Count > 0 && _grid.SelectedItem == null)
                 _grid.SelectedIndex = 0;
+        }
+
+        private void UpdateWarning()
+        {
+            var warning = _package?.StorageWarning;
+            _warningText.Text = warning == null
+                ? string.Empty
+                : "⚠ " + warning + " Historie obsahuje text dotazů v čitelné podobě (Tools → Options → SQL Query History).";
+            _warningBanner.Visibility = warning == null ? Visibility.Collapsed : Visibility.Visible;
         }
 
         private void ApplyFilter()

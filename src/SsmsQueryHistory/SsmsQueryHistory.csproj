@@ -71,6 +71,7 @@
 
   <ItemGroup>
     <Compile Include="Capture\QueryExecutionTracker.cs" />
+    <Compile Include="Capture\QuerySanitizer.cs" />
     <Compile Include="Capture\SsmsIntegration.cs" />
     <Compile Include="Commands\ShowHistoryWindowCommand.cs" />
     <Compile Include="Log.cs" />
@@ -80,6 +81,7 @@
     <Compile Include="PackageIds.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="SsmsQueryHistoryPackage.cs" />
+    <Compile Include="Storage\FolderSecurity.cs" />
     <Compile Include="Storage\QueryHistoryEntry.cs" />
     <Compile Include="Storage\QueryHistoryStore.cs" />
     <Compile Include="UI\HistoryRow.cs" />

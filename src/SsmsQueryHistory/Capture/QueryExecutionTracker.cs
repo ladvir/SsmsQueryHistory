@@ -83,11 +83,27 @@ namespace SsmsQueryHistory.Capture
                 if (store == null)
                     return;
 
+                var maskSecrets = options == null || options.MaskSecrets;
+                var excludeRegex = _package.ExcludeRegex;
+
                 // Zápis na disk mimo UI vlákno, aby spuštění dotazu nic nezdrželo.
                 _ = Task.Run(() =>
                 {
                     try
                     {
+                        if (QuerySanitizer.ShouldExclude(entry.Query, excludeRegex))
+                            return;
+
+                        if (maskSecrets)
+                        {
+                            entry.Query = QuerySanitizer.MaskSecrets(entry.Query);
+                            if (entry.Query == null)
+                            {
+                                Log.Warning("Dotaz se nepodařilo spolehlivě zamaskovat, do historie se neuloží.");
+                                return;
+                            }
+                        }
+
                         store.Append(entry);
                         _package.OnEntryRecorded(entry);
                     }

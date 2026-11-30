@@ -42,6 +42,12 @@ namespace SsmsQueryHistory
 
         public QueryHistoryStore Store => _store;
 
+        /// <summary>Zkompilovaný výraz pro vynechání dotazů z nastavení (null = žádný).</summary>
+        public System.Text.RegularExpressions.Regex ExcludeRegex { get; private set; }
+
+        /// <summary>Upozornění k umístění historie (sdílená / synchronizovaná / čitelná pro ostatní), null = v pořádku.</summary>
+        public string StorageWarning { get; private set; }
+
         /// <summary>Nový záznam byl uložen. Volá se z background vlákna.</summary>
         public event EventHandler<QueryHistoryEntry> EntryRecorded;
 
@@ -63,6 +69,7 @@ namespace SsmsQueryHistory
             Options = (GeneralOptionsPage)GetDialogPage(typeof(GeneralOptionsPage));
             Options.Saved += OnOptionsSaved;
             _store = CreateStore();
+            UpdateExcludeRegex();
 
             await ShowHistoryWindowCommand.InitializeAsync(this);
 
@@ -76,7 +83,7 @@ namespace SsmsQueryHistory
                 Log.Warning("DTE není k dispozici – dotazy se nebudou zaznamenávat.");
             }
 
-            // Úklid starých souborů na pozadí.
+            // Úklid starých souborů a kontrola oprávnění složky na pozadí.
             var store = _store;
             var retentionDays = Options.RetentionDays;
             _ = Task.Run(() =>
@@ -89,6 +96,8 @@ namespace SsmsQueryHistory
                 {
                     Log.Error("Úklid staré historie selhal.", ex);
                 }
+
+                CheckStorageSecurity(store);
             });
         }
 
@@ -123,11 +132,38 @@ namespace SsmsQueryHistory
 
         private void OnOptionsSaved(object sender, EventArgs e)
         {
+            UpdateExcludeRegex();
+
             var newStore = CreateStore();
             if (!string.Equals(newStore.Folder, _store?.Folder, StringComparison.OrdinalIgnoreCase))
             {
                 _store = newStore;
-                StoreChanged?.Invoke(this, EventArgs.Empty);
+                _ = Task.Run(() =>
+                {
+                    CheckStorageSecurity(newStore);
+                    StoreChanged?.Invoke(this, EventArgs.Empty);
+                });
+            }
+        }
+
+        private void UpdateExcludeRegex()
+        {
+            ExcludeRegex = Capture.QuerySanitizer.TryCreateExcludeRegex(Options.ExcludePattern, out var error);
+            if (error != null)
+                Log.Warning("Neplatný výraz pro vynechání dotazů v nastavení: " + error);
+        }
+
+        private void CheckStorageSecurity(QueryHistoryStore store)
+        {
+            try
+            {
+                StorageWarning = FolderSecurity.GetExposureWarning(store.Folder);
+                if (StorageWarning != null)
+                    Log.Warning(StorageWarning);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Kontrola oprávnění složky historie selhala.", ex);
             }
         }
 
