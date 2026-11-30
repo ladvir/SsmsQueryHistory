@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -39,6 +41,24 @@ namespace SsmsQueryHistory.UI
         public string Query => Entry.Query;
 
         internal bool Matches(string[] terms) => QueryHistoryFilter.Matches(Entry, terms);
+
+        /// <summary>Přidá k výsledku načtení záznamy, které mezitím dorazily (bez duplicit, se stejným filtrem).</summary>
+        internal static List<HistoryRow> MergeArrived(List<HistoryRow> rows, List<HistoryRow> arrived, DateTime? from, string[] terms)
+        {
+            if (arrived == null || arrived.Count == 0)
+                return rows;
+
+            var ids = new HashSet<string>(rows.Select(r => r.Entry.Id), StringComparer.Ordinal);
+            var extra = arrived
+                .Where(r => ids.Add(r.Entry.Id))
+                .Where(r => !from.HasValue || r.ExecutedAt >= from.Value)
+                .Where(r => QueryHistoryFilter.Matches(r.Entry, terms))
+                .ToList();
+            if (extra.Count == 0)
+                return rows;
+
+            return extra.Concat(rows).OrderByDescending(r => r.ExecutedAt).ToList();
+        }
 
         private static string MakePreview(string query)
         {

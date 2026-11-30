@@ -48,6 +48,10 @@ namespace SsmsQueryHistory.UI
         private long _rowChars; // součet délek SQL textu v _rows
         private bool _truncated;
         private int _problemCount;
+
+        // Záznamy, které dorazily během běžícího načítání: výsledek načtení je mohl přečíst ještě před jejich
+        // zápisem, takže se do něj při dokončení sloučí (jinak by z okna do dalšího obnovení zmizely).
+        private List<HistoryRow> _arrivedDuringLoad;
         private CancellationTokenSource _searchCts;
 
         public HistoryToolWindowControl(SsmsQueryHistoryPackage package)
@@ -198,6 +202,7 @@ namespace SsmsQueryHistory.UI
             var maxChars = QueryHistoryStore.DefaultMaxResultChars;
             var version = ++_loadVersion;
             _statusText.Text = "Hledám…";
+            _arrivedDuringLoad = new List<HistoryRow>();
 
             _searchCts?.Cancel();
             var cts = new CancellationTokenSource();
@@ -222,6 +227,8 @@ namespace SsmsQueryHistory.UI
                 catch (Exception ex)
                 {
                     await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+                    if (version == _loadVersion)
+                        _arrivedDuringLoad = null; // zobrazené řádky zůstávají a nové záznamy se do nich přidávaly
                     _statusText.Text = "Chyba při načítání: " + ex.Message;
                     Log.Error("Načtení historie selhalo.", ex);
                     return;
@@ -239,7 +246,12 @@ namespace SsmsQueryHistory.UI
                 _problemCount = result.Found.Problems.Count;
                 foreach (var problem in result.Found.Problems)
                     Log.Warning("Čtení historie: " + problem);
-                SetRows(result.Rows);
+
+                var arrived = _arrivedDuringLoad;
+                _arrivedDuringLoad = null;
+                SetRows(HistoryRow.MergeArrived(result.Rows, arrived, from, terms));
+                EnforceLimits();
+                UpdateStatus();
                 UpdateWarning();
             });
         }
@@ -296,6 +308,10 @@ namespace SsmsQueryHistory.UI
             _ = ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
             {
                 await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+
+                // Běží-li načítání, zapamatujeme si záznam pro sloučení s jeho výsledkem (filtr se uplatní tam).
+                _arrivedDuringLoad?.Add(newRow);
+
                 if (_currentFrom.HasValue && entry.ExecutedAt.LocalDateTime < _currentFrom.Value)
                     return;
                 if (!QueryHistoryFilter.Matches(entry, _terms))
