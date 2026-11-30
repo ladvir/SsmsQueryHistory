@@ -44,6 +44,8 @@ namespace SsmsQueryHistory.UI
         private DateTime? _currentFrom;
         private int _loadVersion;
         private int _maxResults = 5000;
+        private long _maxChars = QueryHistoryStore.DefaultMaxResultChars;
+        private long _rowChars; // součet délek SQL textu v _rows
         private bool _truncated;
         private CancellationTokenSource _searchCts;
 
@@ -192,6 +194,7 @@ namespace SsmsQueryHistory.UI
             var from = range.GetFrom(DateTime.Now);
             var terms = QueryHistoryFilter.ParseTerms(_searchBox.Text);
             var maxResults = _package.Options?.MaxResults ?? 5000;
+            var maxChars = QueryHistoryStore.DefaultMaxResultChars;
             var version = ++_loadVersion;
             _statusText.Text = "Hledám…";
 
@@ -207,7 +210,7 @@ namespace SsmsQueryHistory.UI
                     // Čtení i příprava řádků (náhledy) běží na pozadí; na UI vlákně se jen vymění kolekce.
                     result = await Task.Run(() =>
                     {
-                        var found = store.Search(from, null, terms, maxResults, cts.Token);
+                        var found = store.Search(from, null, terms, maxResults, cts.Token, maxChars);
                         return (found, found.Entries.Select(e => new HistoryRow(e)).ToList());
                     }, cts.Token);
                 }
@@ -230,6 +233,7 @@ namespace SsmsQueryHistory.UI
                 _currentFrom = from;
                 _terms = terms;
                 _maxResults = maxResults;
+                _maxChars = maxChars;
                 _truncated = result.Found.Truncated;
                 SetRows(result.Rows);
                 UpdateWarning();
@@ -242,6 +246,7 @@ namespace SsmsQueryHistory.UI
             var sorts = oldView?.SortDescriptions.ToList() ?? new List<SortDescription>();
 
             _rows = new ObservableCollection<HistoryRow>(rows);
+            _rowChars = rows.Sum(r => (long)QueryLength(r));
             _grid.ItemsSource = _rows;
 
             var view = CollectionViewSource.GetDefaultView(_rows);
@@ -292,14 +297,28 @@ namespace SsmsQueryHistory.UI
                     return;
 
                 _rows.Insert(0, newRow);
-                if (_rows.Count > _maxResults)
-                {
-                    _rows.RemoveAt(_rows.Count - 1);
-                    _truncated = true;
-                }
+                _rowChars += QueryLength(newRow);
+                EnforceLimits();
                 UpdateStatus();
             });
         }
+
+        /// <summary>
+        /// Stejné limity jako při načtení (počet řádků i součet délek SQL textu): přebytečné nejstarší
+        /// řádky se odeberou. _rows je seřazené od nejnovějšího, nejstarší je na konci; aspoň jeden zůstane.
+        /// </summary>
+        private void EnforceLimits()
+        {
+            while (_rows.Count > 1 && (_rows.Count > _maxResults || _rowChars > _maxChars))
+            {
+                var last = _rows[_rows.Count - 1];
+                _rows.RemoveAt(_rows.Count - 1);
+                _rowChars -= QueryLength(last);
+                _truncated = true;
+            }
+        }
+
+        private static int QueryLength(HistoryRow row) => row.Query?.Length ?? 0;
 
         private void OnStoreChanged(object sender, EventArgs e)
         {
@@ -423,7 +442,10 @@ namespace SsmsQueryHistory.UI
 
                 await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
                 foreach (var row in selected)
-                    _rows.Remove(row);
+                {
+                    if (_rows.Remove(row))
+                        _rowChars -= QueryLength(row);
+                }
                 UpdateStatus();
             });
         }
