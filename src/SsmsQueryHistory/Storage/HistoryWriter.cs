@@ -84,7 +84,7 @@ namespace SsmsQueryHistory.Storage
             }
 
             if (startWorker)
-                Task.Run((Action)ProcessQueue);
+                _ = Task.Run((Action)ProcessQueue); // úloha zapisovače se sleduje přes _running a Flush()
             return true;
         }
 
