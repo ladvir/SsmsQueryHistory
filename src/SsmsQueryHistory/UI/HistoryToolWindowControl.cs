@@ -47,6 +47,7 @@ namespace SsmsQueryHistory.UI
         private long _maxChars = QueryHistoryStore.DefaultMaxResultChars;
         private long _rowChars; // součet délek SQL textu v _rows
         private bool _truncated;
+        private int _problemCount;
         private CancellationTokenSource _searchCts;
 
         public HistoryToolWindowControl(SsmsQueryHistoryPackage package)
@@ -235,6 +236,9 @@ namespace SsmsQueryHistory.UI
                 _maxResults = maxResults;
                 _maxChars = maxChars;
                 _truncated = result.Found.Truncated;
+                _problemCount = result.Found.Problems.Count;
+                foreach (var problem in result.Found.Problems)
+                    Log.Warning("Čtení historie: " + problem);
                 SetRows(result.Rows);
                 UpdateWarning();
             });
@@ -277,9 +281,12 @@ namespace SsmsQueryHistory.UI
 
         private void UpdateStatus()
         {
-            _statusText.Text = _truncated
-                ? $"Zobrazeno nejnovějších {_rows.Count} záznamů – starší najdete zpřesněním hledání nebo období."
-                : $"{_rows.Count} záznamů";
+            _statusText.Text = (_truncated
+                    ? $"Zobrazeno nejnovějších {_rows.Count} záznamů – starší najdete zpřesněním hledání nebo období."
+                    : $"{_rows.Count} záznamů")
+                + (_problemCount > 0
+                    ? $"  ⚠ Výsledek nemusí být úplný: {_problemCount}× problém při čtení souborů historie (podrobnosti v ActivityLogu)."
+                    : string.Empty);
         }
 
         private void OnEntryRecorded(object sender, QueryHistoryEntry entry)

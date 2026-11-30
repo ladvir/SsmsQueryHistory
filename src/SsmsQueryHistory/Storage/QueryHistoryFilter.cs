@@ -7,11 +7,21 @@ namespace SsmsQueryHistory.Storage
     /// <summary>Výsledek hledání v historii.</summary>
     public sealed class QueryHistorySearchResult
     {
-        public QueryHistorySearchResult(List<QueryHistoryEntry> entries, bool truncated)
+        public QueryHistorySearchResult(List<QueryHistoryEntry> entries, bool truncated, IReadOnlyList<string> problems = null)
         {
             Entries = entries;
             Truncated = truncated;
+            Problems = problems ?? new string[0];
         }
+
+        /// <summary>
+        /// Problémy při čtení (soubor nešel otevřít či dočíst, poškozené řádky). Neprázdný seznam znamená,
+        /// že výsledek nemusí obsahovat všechny záznamy, i když <see cref="Truncated"/> je false.
+        /// </summary>
+        public IReadOnlyList<string> Problems { get; }
+
+        /// <summary>Výsledek je úplný: nic se neořezalo a všechno se podařilo přečíst.</summary>
+        public bool IsComplete => !Truncated && Problems.Count == 0;
 
         /// <summary>Nalezené záznamy od nejnovějšího, nejvýš tolik, kolik bylo požadováno.</summary>
         public List<QueryHistoryEntry> Entries { get; }

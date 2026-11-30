@@ -89,8 +89,9 @@ namespace SsmsQueryHistory.Storage
             CancellationToken cancellationToken = default(CancellationToken), long maxChars = DefaultMaxResultChars)
         {
             var collector = new NewestEntries(maxCount, maxChars);
+            var problems = new List<string>();
             if (!Directory.Exists(Folder))
-                return new QueryHistorySearchResult(collector.Complete(), false);
+                return new QueryHistorySearchResult(collector.Complete(), false, problems);
 
             var files = GetFiles()
                 .Where(f => !(fromLocal.HasValue && f.Month.AddMonths(1) <= fromLocal.Value))
@@ -103,7 +104,7 @@ namespace SsmsQueryHistory.Storage
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                foreach (var entry in ReadFile(files[i].Path, terms, cancellationToken))
+                foreach (var entry in ReadFile(files[i].Path, terms, problems, cancellationToken))
                 {
                     var local = entry.ExecutedAt.LocalDateTime;
                     if (fromLocal.HasValue && local < fromLocal.Value) continue;
@@ -126,7 +127,7 @@ namespace SsmsQueryHistory.Storage
                 }
             }
 
-            return new QueryHistorySearchResult(collector.Complete(), truncated);
+            return new QueryHistorySearchResult(collector.Complete(), truncated, problems);
         }
 
         /// <summary>
@@ -202,10 +203,13 @@ namespace SsmsQueryHistory.Storage
         /// </summary>
         public List<QueryHistoryEntry> Load(DateTime? fromLocal, DateTime? toLocal)
         {
-            // maxCount = 0 a maxChars = 0 znamená "bez limitu" – nic se nezahodí, výsledek je vždy úplný.
+            // maxCount = 0 a maxChars = 0 znamená "bez limitu" – nic se neořízne.
             var result = Search(fromLocal, toLocal, null, 0, CancellationToken.None, 0);
             if (result.Truncated)
                 throw new InvalidOperationException("Neočekávaně oříznutý výsledek při načítání bez limitu.");
+            // Nečitelný soubor nebo poškozené řádky = neúplná data; volající se to musí dozvědět.
+            if (result.Problems.Count > 0)
+                throw new IOException("Historii se nepodařilo načíst celou: " + string.Join(" | ", result.Problems));
             return result.Entries;
         }
 
@@ -381,34 +385,64 @@ namespace SsmsQueryHistory.Storage
             }
         }
 
-        /// <summary>Čte soubor řádek po řádku (bez načtení celého souboru do paměti).</summary>
-        private static IEnumerable<QueryHistoryEntry> ReadFile(string path, string[] terms, CancellationToken cancellationToken)
+        /// <summary>
+        /// Čte soubor řádek po řádku (bez načtení celého souboru do paměti). Chyby otevření či čtení
+        /// a poškozené řádky se nezahazují potichu, ale zapíšou do <paramref name="problems"/>.
+        /// </summary>
+        private static IEnumerable<QueryHistoryEntry> ReadFile(string path, string[] terms, List<string> problems, CancellationToken cancellationToken)
         {
+            var name = Path.GetFileName(path);
             FileStream stream;
             try
             {
                 stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             }
-            catch (IOException)
+            catch (FileNotFoundException)
             {
+                yield break; // mezitím smazán (retence / mazání) – nejde o chybu
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                problems.Add(name + ": nelze otevřít – " + ex.Message);
                 yield break;
             }
 
+            var corrupt = 0;
             using (stream)
             using (var reader = new StreamReader(stream, Utf8NoBom))
             {
-                string line;
-                while ((line = reader.ReadLine()) != null)
+                while (true)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
+
+                    string line;
+                    try
+                    {
+                        line = reader.ReadLine();
+                    }
+                    catch (IOException ex)
+                    {
+                        problems.Add(name + ": čtení přerušeno – " + ex.Message);
+                        break;
+                    }
+
+                    if (line == null)
+                        break;
                     if (line.Length == 0 || !QueryHistoryFilter.MayMatchRawLine(line, terms))
                         continue;
 
                     var entry = TryDeserialize(line);
-                    if (entry != null)
-                        yield return entry;
+                    if (entry == null)
+                    {
+                        corrupt++;
+                        continue;
+                    }
+                    yield return entry;
                 }
             }
+
+            if (corrupt > 0)
+                problems.Add(name + ": přeskočeno " + corrupt + " poškozených řádků");
         }
 
         private IEnumerable<(string Path, DateTime Month)> GetFiles()
