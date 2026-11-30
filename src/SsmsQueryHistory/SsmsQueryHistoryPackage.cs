@@ -42,6 +42,9 @@ namespace SsmsQueryHistory
 
         public QueryHistoryStore Store => _store;
 
+        /// <summary>Jediný zapisovač historie s omezenou frontou.</summary>
+        public HistoryWriter Writer { get; private set; }
+
         /// <summary>Zkompilovaný výraz pro vynechání dotazů z nastavení (null = žádný).</summary>
         public System.Text.RegularExpressions.Regex ExcludeRegex { get; private set; }
 
@@ -70,6 +73,10 @@ namespace SsmsQueryHistory
             Options.Saved += OnOptionsSaved;
             _store = CreateStore();
             UpdateExcludeRegex();
+            Writer = new HistoryWriter(
+                OnEntryRecorded,
+                (message, ex) => Log.Error(message, ex),
+                Log.Warning);
 
             await ShowHistoryWindowCommand.InitializeAsync(this);
 
@@ -127,6 +134,8 @@ namespace SsmsQueryHistory
                 if (Options != null)
                     Options.Saved -= OnOptionsSaved;
             }
+            if (disposing)
+                Writer?.Dispose(); // dopíše frontu (nejvýš 3 s)
             base.Dispose(disposing);
         }
 

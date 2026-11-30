@@ -138,6 +138,10 @@ Cestu k SSMS lze přepsat vlastností `SsmsInstallDir` (výchozí: SSMS 22, poku
   **reflexí** – projekt tak nereferencuje žádné knihovny SSMS a nezávisí na jejich verzi.
 * Na UI vlákně se při F5 jen přečte text (nanejvýš *Maximální délka ukládaného dotazu*, delší skript se uloží
   zkrácený a označený) a údaje o připojení (reflexe s cache). Maskování, filtrování a zápis běží na pozadí.
+* Zápis obstarává jediný zapisovač na pozadí s omezenou frontou (500 záznamů / 20 mil. znaků), který zapisuje
+  v dávkách pod jedním zámkem. Když je fronta plná (extrémně rychlé spouštění nebo nedostupný disk), nový záznam
+  se zahodí a do ActivityLogu se zapíše varování s počtem zahozených – spuštění dotazu se nikdy nezdrží.
+  Při zavření SSMS se fronta dopisuje nejvýš 3 sekundy.
 * Zápis na disk probíhá mimo UI vlákno; jakákoliv chyba rozšíření se jen zaloguje a nikdy nezabrání spuštění dotazu.
 
 ## Omezení

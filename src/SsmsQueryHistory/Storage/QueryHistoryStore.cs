@@ -43,17 +43,33 @@ namespace SsmsQueryHistory.Storage
         public void Append(QueryHistoryEntry entry)
         {
             if (entry == null) throw new ArgumentNullException(nameof(entry));
+            AppendBatch(new[] { entry });
+        }
 
-            var line = Serialize(entry) + "\n";
-            var path = GetFilePath(entry.ExecutedAt.LocalDateTime);
+        /// <summary>Zapíše dávku záznamů pod jedním získáním zámku; každý měsíční soubor se otevře jen jednou.</summary>
+        public void AppendBatch(IReadOnlyCollection<QueryHistoryEntry> entries)
+        {
+            if (entries == null) throw new ArgumentNullException(nameof(entries));
+            if (entries.Count == 0)
+                return;
+
+            // Serializace mimo zámek, ať ostatní instance SSMS čekají co nejkratší dobu.
+            var byFile = entries
+                .GroupBy(e => GetFilePath(e.ExecutedAt.LocalDateTime), StringComparer.OrdinalIgnoreCase)
+                .Select(g => new KeyValuePair<string, byte[]>(
+                    g.Key,
+                    Utf8NoBom.GetBytes(string.Concat(g.Select(e => Serialize(e) + "\n")))))
+                .ToList();
 
             WithLock(() =>
             {
                 FolderSecurity.EnsurePrivateFolder(Folder);
-                using (var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite))
+                foreach (var file in byFile)
                 {
-                    var bytes = Utf8NoBom.GetBytes(line);
-                    stream.Write(bytes, 0, bytes.Length);
+                    using (var stream = new FileStream(file.Key, FileMode.Append, FileAccess.Write, FileShare.ReadWrite))
+                    {
+                        stream.Write(file.Value, 0, file.Value.Length);
+                    }
                 }
             });
         }

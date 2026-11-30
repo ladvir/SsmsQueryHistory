@@ -4,7 +4,6 @@ using EnvDTE80;
 using Microsoft.VisualStudio.Shell;
 using SsmsQueryHistory.Options;
 using SsmsQueryHistory.Storage;
-using Task = System.Threading.Tasks.Task;
 
 namespace SsmsQueryHistory.Capture
 {
@@ -94,33 +93,25 @@ namespace SsmsQueryHistory.Capture
                 var maskSecrets = options == null || options.MaskSecrets;
                 var excludeRegex = _package.ExcludeRegex;
 
-                // Zápis na disk mimo UI vlákno, aby spuštění dotazu nic nezdrželo.
-                _ = Task.Run(() =>
+                // Zápis přes jeden zapisovač s omezenou frontou (žádná úloha na každé F5).
+                // Kontrola, vynechání a maskování proběhnou až na pozadí těsně před zápisem.
+                _package.Writer?.TryEnqueue(store, entry, e =>
                 {
-                    try
-                    {
-                        if (string.IsNullOrWhiteSpace(entry.Query))
-                            return;
-                        if (QuerySanitizer.ShouldExclude(entry.Query, excludeRegex))
-                            return;
+                    if (string.IsNullOrWhiteSpace(e.Query))
+                        return false;
+                    if (QuerySanitizer.ShouldExclude(e.Query, excludeRegex))
+                        return false;
 
-                        if (maskSecrets)
+                    if (maskSecrets)
+                    {
+                        e.Query = QuerySanitizer.MaskSecrets(e.Query);
+                        if (e.Query == null)
                         {
-                            entry.Query = QuerySanitizer.MaskSecrets(entry.Query);
-                            if (entry.Query == null)
-                            {
-                                Log.Warning("Dotaz se nepodařilo spolehlivě zamaskovat, do historie se neuloží.");
-                                return;
-                            }
+                            Log.Warning("Dotaz se nepodařilo spolehlivě zamaskovat, do historie se neuloží.");
+                            return false;
                         }
-
-                        store.Append(entry);
-                        _package.OnEntryRecorded(entry);
                     }
-                    catch (Exception ex)
-                    {
-                        Log.Error("Uložení dotazu do historie selhalo.", ex);
-                    }
+                    return true;
                 });
             }
             catch (Exception ex)
